@@ -4381,6 +4381,9 @@ function formCliente(c, idCliente){
       '<div class="ayuda">Sirve el CPA de 8 caracteres o el código viejo de 4 dígitos.</div></div>' +
   '</div>' +
 
+  '<div class="seccion-tit">Socio a cargo</div>' +
+  campoSocio(c, idCliente) +
+
   '<div class="seccion-tit">Monotributo</div>' +
   '<div class="grid g3">' +
     '<div class="campo"><label>Actividad *</label><select id="fcActividad">' +
@@ -4726,6 +4729,7 @@ function guardarFormCliente(id){
   if (dup.length){ toast("Ya existe un cliente con ese CUIT", "error"); return; }
 
   var acts = leerFilasActividades();
+  var socioElegido = _socioDelForm();
 
   var datos = {
     razonSocial: nombre,
@@ -4781,7 +4785,7 @@ function guardarFormCliente(id){
     modificado: new Date().toISOString()
   };
 
-  var p;
+  var p, falloSocio = "";
   if (id){
     p = guardarCliente(id, datos);
   } else {
@@ -4797,6 +4801,9 @@ function guardarFormCliente(id){
     var pendientes = [guardarClavesDeFicha(id, cuit).catch(function(e){
       toast("El cliente se guardó, pero las claves no: " + e.message, "error");
     })];
+    pendientes.push(guardarSocioDeFicha(id, socioElegido).catch(function(e){
+      falloSocio = "El cliente se guardó, pero el socio a cargo no: " + explicarError(e);
+    }));
     if (_constanciaArchivo){
       pendientes.push(guardarConstanciaDeCliente(id, _constanciaArchivo.file, _constanciaArchivo.organismo));
       _constanciaArchivo = null;
@@ -4804,7 +4811,7 @@ function guardarFormCliente(id){
     return Promise.all(pendientes);
   }).then(function(){
     cerrarModal();
-    toast("Cliente guardado", "ok");
+    toast(falloSocio || "Cliente guardado", falloSocio ? "error" : "ok");
     renderClientes(); renderHome();
     llenarSelectClientes($("impCliente"), false);
     llenarSelectClientes($("verCompCliente"), true);
@@ -5470,6 +5477,8 @@ function _volcarEnElForm(d){
     toggleBienesPersonales();
   }
   p("fcCategoria", d.categoriaActual); p("fcMunicipio", d.municipio);
+  /* Va derecho y no con p(): «sin socio» es un valor vacío, y también vale. */
+  if (_socioDelForm() !== null && d.socioACargo !== null) $("fcSocio").value = d.socioACargo;
   var dom = d.domicilio || {};
   p("fcDomCalle", dom.calle); p("fcDomPiso", dom.piso); p("fcDomLocalidad", dom.localidad);
   p("fcDomProvincia", dom.provincia); p("fcDomCp", dom.cp);
@@ -5497,6 +5506,7 @@ function _datosDelFormCliente(){
        destildaba el casillero sin que nadie lo note. */
     bienesPersonales: !!($("fcBienesPersonales") || {}).checked,
     categoriaActual: v("fcCategoria"),
+    socioACargo: _socioDelForm(),   /* sólo viaja en el formulario: no se guarda en el cliente */
     actividades: acts,
     actividadIIBB: (acts[0] || {}).descripcion || "",
     codigoNAES: (acts[0] || {}).codigo || "",
@@ -7805,7 +7815,14 @@ function postAlBackend(ruta, cuerpo){
   return fetch(b.url + ruta, { method:"POST", headers: headers, body: JSON.stringify(cuerpo) })
     .then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(datos){
-        if (!r.ok) throw new Error((datos.detalle || datos.error || ("El backend respondió " + r.status)));
+        if (!r.ok){
+          var err = new Error((datos.detalle || datos.error || ("El backend respondió " + r.status)));
+          /* El código sólo sirve para diagnosticar a Google si contestó Google:
+             el backend manda `modelo` únicamente en ese caso. Un 503 sin modelo
+             es del propio backend (falta la clave, o Railway caído). */
+          if (datos.modelo) err.codigoIA = r.status;
+          throw err;
+        }
         return datos;
       });
     });
@@ -7826,19 +7843,35 @@ function leerConfGemini(){
 
 /* Le pide algo a Gemini a través del backend. `archivo` es opcional: un File
    del navegador (PDF o imagen). */
-/* Cuando el modelo está saturado Google contesta "high demand", 503 o 429. No
-   es un error del archivo ni de la clave: es esperar. Se reintenta solo antes
-   de molestar a nadie, con una pausa que crece. Vale para todo lo que usa IA
-   —leer el VEP, la constancia, clasificar papeles, el asistente—, que es
-   donde único se sentía. */
-function _geminiSaturado(e){
-  var m = String((e && e.message) || e).toLowerCase();
-  return ["high demand", "overload", "unavailable", "try again", "rate limit",
-          "quota", " 503", " 429", "resource_exhausted"].some(function(t){
-    return m.indexOf(t) !== -1;
-  });
+/* Por qué no contestó la IA. Son tres cosas distintas con tres arreglos
+   distintos, y se separan por el código que devuelve Google, no buscando
+   palabras en el mensaje:
+   - "saldo"    (402): se acabó el crédito prepago. Reintentar no sirve, y otro
+                modelo tampoco: el saldo es de toda la cuenta de facturación.
+   - "limite"   (429): demasiadas consultas por minuto o por día.
+   - "saturada" (503): Google no da abasto. Se pasa sola.
+   Cualquier otra cosa devuelve "" y se muestra el error tal cual. */
+function _fallaGemini(e){
+  var c = e && e.codigoIA;
+  if (c === 402) return "saldo";
+  /* Google también avisó alguna vez la falta de crédito prepago con un 429. */
+  if (c === 429) return /prepay|credits? (are|is) depleted/i.test(e.message) ? "saldo" : "limite";
+  if (c === 503) return "saturada";
+  return "";
 }
+/* La primera frase tiene que alcanzar sola: en «Subir varios papeles» el
+   mensaje se corta a los 120 caracteres. */
+var MENSAJES_GEMINI = {
+  saldo:    "La IA se quedó sin saldo. Se carga en aistudio.google.com/billing, con la cuenta de Google dueña de la clave. " +
+            "Hasta entonces no va a leer papeles ni contestar.",
+  limite:   "Se llegó al límite de consultas a la IA. Esperá un minuto y probá de nuevo; si sigue igual, " +
+            "puede ser el límite del día.",
+  saturada: "La IA de Google está saturada. No es tu archivo ni la clave: probá de nuevo en unos minutos."
+};
 var ESPERAS_GEMINI = [3000, 8000];   /* dos reintentos, 3 s y 8 s */
+/* Con saturación de verdad, el último intento va con otro modelo: cada uno
+   tiene su propia cola. (Si GEMINI_MODEL está fijada en Railway, manda ésa.) */
+var MODELO_REPUESTO = "gemini-3.5-flash-lite";
 
 /* Lo que tardó la última consulta, para poder decir DÓNDE se fue el tiempo.
    `ms` es lo que tardó Google (lo mide el backend) y `total` lo que tardó el
@@ -7854,18 +7887,30 @@ function preguntarAGemini(prompt, archivo, temperatura, alReintentar){
     return leerConfGemini().then(function(c){
       if (c.key)    e.clave  = c.key;
       if (c.modelo) e.modelo = c.modelo;
-      var intento = 0;
+      var intento = 0, conRepuesto = false;
       var probar = function(){
         var t0 = Date.now();
-        return postAlBackend("/gemini", e).then(function(r){
+        var pedido = conRepuesto ? Object.assign({}, e, { modelo: MODELO_REPUESTO }) : e;
+        return postAlBackend("/gemini", pedido).then(function(r){
           _geminiUltimo = { ms: r.ms || 0, total: Date.now() - t0,
                             modelo: r.modelo || "", pensar: r.pensar || "" };
           return r.texto;
         })
           .catch(function(err){
-            if (intento >= ESPERAS_GEMINI.length || !_geminiSaturado(err)) throw err;
+            var falla = _fallaGemini(err);
+            /* Si el de repuesto falla por algo suyo, lo que hay que contar es
+               lo que pasó con el modelo principal: que está saturado. */
+            if (conRepuesto && falla !== "saldo") falla = "saturada";
+            if (!falla) throw err;
+            if (falla === "saldo" || intento >= ESPERAS_GEMINI.length){
+              var final = new Error(MENSAJES_GEMINI[falla]);
+              final.fallaIA = falla;
+              final.original = err.message;   /* lo que dijo Google, textual */
+              throw final;
+            }
             var espera = ESPERAS_GEMINI[intento++];
-            if (alReintentar) alReintentar(intento, Math.round(espera / 1000));
+            conRepuesto = falla === "saturada" && intento === ESPERAS_GEMINI.length;
+            if (alReintentar) alReintentar(intento, Math.round(espera / 1000), falla);
             return new Promise(function(sigue){ setTimeout(sigue, espera); }).then(probar);
           });
       };
@@ -10204,9 +10249,10 @@ function leerPapelDeLiquidacion(clave, reintento){
 
   var prompt = _promptPapel();
 
-  preguntarAGemini(prompt, f, 0, function(intento, segundos){
+  preguntarAGemini(prompt, f, 0, function(intento, segundos, falla){
     _lqReloj();   /* el reintento escribe su propio cartel */
-    est.innerHTML = '<div class="aviso warn"><span>⏳</span><div>La IA está saturada en este momento. ' +
+    est.innerHTML = '<div class="aviso warn"><span>⏳</span><div>' +
+      (falla === "limite" ? "Se llegó al límite de consultas a la IA. " : "La IA está saturada en este momento. ") +
       "Reintento " + intento + " de " + ESPERAS_GEMINI.length + ", en " + segundos + " segundos…</div></div>";
   }).then(function(r){
     _lqReloj();
@@ -10229,7 +10275,7 @@ function leerPapelDeLiquidacion(clave, reintento){
     });
   }).catch(function(e){
     _lqReloj();
-    var saturado = _geminiSaturado(e);
+    var falla = e && e.fallaIA;
     /* No se pudo verificar: entra igual, pero se dice que no se revisó. */
     guardarElPapel().catch(function(){});
     /* Lo que más confunde no es que la IA falle: es creer que el importe entró
@@ -10241,9 +10287,12 @@ function leerPapelDeLiquidacion(clave, reintento){
     var sinImporte = montoEl && !String(montoEl.value || "").trim();
     est.innerHTML = '<div class="aviso ' + (sinImporte ? "bad" : "warn") + '"><span>' +
       (sinImporte ? "🚫" : "⚠️") + "</span><div>" +
-      (saturado
-        ? "<b>La IA está saturada.</b> No es tu archivo ni la clave: es Google, que por momentos no da abasto. " +
-          "Lo intenté " + (ESPERAS_GEMINI.length + 1) + " veces."
+      (falla === "saldo"
+        ? "<b>La IA se quedó sin saldo.</b> No es tu archivo. Hay que cargar crédito en " +
+          '<a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">Google AI Studio → Billing</a>, ' +
+          "con la cuenta de Google dueña de la clave; hasta entonces no va a leer ningún papel."
+        : falla
+        ? "<b>" + esc(e.message) + "</b> Lo intenté " + (ESPERAS_GEMINI.length + 1) + " veces."
         : "No pude leerlo: " + esc(e.message || String(e))) +
       " <b>No pude revisar que sea de " + esc(corto) + " y de este período</b>, así que lo dejé adjunto sin verificar. " +
       (sinImporte
@@ -10251,8 +10300,10 @@ function leerPapelDeLiquidacion(clave, reintento){
           "Escribilo a mano acá arriba y apretá <b>Guardar</b>, o el mes va a seguir diciendo «falta».</div>"
         : "") +
       '<div style="margin-top:8px"><a href="#" onclick="leerPapelDeLiquidacion(\'' + clave + '\',true);return false;">Probar de nuevo</a></div>' +
-      (saturado ? '<div class="ayuda" style="margin-top:6px">Si sigue pasando, en <b>Configuración → Asistente (IA)</b> ' +
-        "podés poner otro modelo.</div>" : "") + "</div></div>";
+      (falla === "saturada" ? '<div class="ayuda" style="margin-top:6px">Si sigue pasando, en <b>Configuración → Asistente (IA)</b> ' +
+        "podés poner otro modelo.</div>" : "") +
+      (falla && e.original ? '<div class="ayuda" style="margin-top:6px">Google dijo: ' + esc(e.original) + "</div>" : "") +
+      "</div></div>";
   });
 
 }
@@ -13498,7 +13549,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v94";
+var VERSION_APP = "v96";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
@@ -14419,6 +14470,81 @@ function repartoDeCliente(clienteId){
     asignados.forEach(function(sid){ out[sid] = (Number(ESTADO.socios[sid].porcentaje) || 0) * 100 / suma; });
   }
   return out;
+}
+
+/* ---------- EL SOCIO A CARGO, DESDE LA FICHA DEL CLIENTE ----------
+   No es un dato nuevo: es el mismo tilde del cuadro de Socios, puesto desde el
+   otro lado. Guardarlo aparte en el cliente dejaría dos respuestas distintas a
+   «quién lo atiende», y sólo una movería el reparto.
+
+   La ficha maneja el caso simple, un socio que se lleva el 100%. Si el cliente
+   está repartido entre varios, o tiene un porcentaje propio, acá se muestra y
+   no se toca: elegir uno borraría un reparto cargado a mano. */
+function sociosDeCliente(clienteId){
+  if (!clienteId) return [];
+  return sociosOrdenados(true).filter(function(sid){ return asignacionSocio(sid, clienteId); });
+}
+
+function repartoEspecial(clienteId){
+  var a = sociosDeCliente(clienteId);
+  if (a.length > 1) return true;
+  var p = a.length ? pctPropio(a[0], clienteId) : null;
+  return p !== null && p !== 100;
+}
+
+function nombresSociosDe(clienteId){
+  return sociosDeCliente(clienteId).map(function(sid){ return ESTADO.socios[sid].nombre || ""; }).join(", ");
+}
+
+/* `c.socioACargo` sólo viene cuando la ficha se rearma después de leer una
+   constancia: es lo que ya se había elegido. */
+function campoSocio(c, clienteId){
+  var activos  = sociosOrdenados(true);
+  var actual   = clienteId ? (sociosDeCliente(clienteId)[0] || "") : (c.socioACargo || "");
+  var especial = repartoEspecial(clienteId);
+  var puede    = esAdminRol() && activos.length && !especial;
+
+  var ayuda;
+  if (_sociosBloqueado)     ayuda = "No se pudieron leer los socios: la pestaña Socios explica cómo arreglarlo.";
+  else if (!activos.length) ayuda = "Todavía no hay socios cargados. Se cargan en la pestaña <b>Socios</b>.";
+  else if (especial)        ayuda = "Este cliente tiene un reparto propio. Se cambia en la pestaña <b>Socios</b>.";
+  else if (!esAdminRol())   ayuda = "Lo elige un administrador, porque define cómo se reparte lo que se cobra.";
+  else ayuda = "Se lleva el 100% de lo que paga este cliente. Para repartirlo entre varios, andá a la pestaña <b>Socios</b>." +
+    (clienteId ? " Si lo cambiás, <b>también cambia el reparto de lo que ya se cobró</b>." : "");
+
+  return '<div class="campo"><label>¿Qué socio se encarga?</label>' +
+    '<select id="fcSocio"' + (puede ? "" : " disabled") + ">" +
+      (especial
+        ? '<option value="">' + esc(nombresSociosDe(clienteId)) + "</option>"
+        : '<option value="">— sin socio —</option>' + activos.map(function(sid){
+            return '<option value="' + esc(sid) + '"' + (sid === actual ? " selected" : "") + ">" +
+              esc(ESTADO.socios[sid].nombre || "") + "</option>";
+          }).join("")) +
+    '</select><div class="ayuda">' + ayuda + "</div></div>";
+}
+
+/* null = el campo no se podía tocar, así que no hay nada para guardar. No es
+   lo mismo que "", que es haber elegido «sin socio». */
+function _socioDelForm(){
+  var e = $("fcSocio");
+  return e && !e.disabled ? e.value : null;
+}
+
+/* Sólo escribe si cambió: guardar la ficha por otro motivo no toca el reparto. */
+function guardarSocioDeFicha(clienteId, elegido){
+  var antes = sociosDeCliente(clienteId)[0] || "";
+  if (elegido === null || elegido === antes || repartoEspecial(clienteId)) return Promise.resolve();
+  var updates = {};
+  if (antes)   updates["socios/" + antes   + "/clientes/" + clienteId] = null;
+  if (elegido) updates["socios/" + elegido + "/clientes/" + clienteId] = { asignado: true };
+  return ref("").update(updates).then(function(){
+    if (antes) delete ESTADO.socios[antes].clientes[clienteId];
+    if (elegido){
+      var so = ESTADO.socios[elegido];
+      if (!so.clientes) so.clientes = {};
+      so.clientes[clienteId] = { asignado: true };
+    }
+  });
 }
 
 function cobradoDelAnio(clienteId, anio){

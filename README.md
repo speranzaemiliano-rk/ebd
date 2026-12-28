@@ -53,6 +53,18 @@ filtra: nombre, CUIT, actividad, categoría, impuesto, honorario y situación. S
 suman entre sí y con el buscador de arriba, y la ✕ del final los limpia todos.
 Abajo dice cuántos clientes quedaron de cuántos.
 
+## El socio a cargo, desde la ficha
+
+Al cargar o editar un cliente se elige **qué socio se encarga**. Es el mismo
+tilde del cuadro de **Socios**, puesto desde el otro lado: ese socio se lleva el
+100% de lo que paga el cliente, y cambiarlo también cambia el reparto de lo ya
+cobrado.
+
+- Si el cliente está **repartido entre varios** o tiene un porcentaje propio, la
+  ficha lo muestra pero no lo toca: eso se cambia en Socios.
+- Sólo lo elige un **admin**, igual que en Socios. Un editor carga el cliente y
+  queda «sin socio» hasta que un admin lo asigne.
+
 ## Entrar a un cliente
 
 Tocar un cliente en el listado ya no abre una ventana: **se entra al cliente**.
@@ -811,6 +823,22 @@ distinto en cada familia:
 Y si aun así el modelo lo rechaza, **se reintenta una vez sin eso**: lento es
 mejor que roto. Se puede forzar o apagar con la variable `GEMINI_THINKING` en
 Railway (un nivel, o `off`).
+
+### Sin saldo no es lo mismo que saturada
+
+El cartel «La IA está saturada» salía también cuando lo que faltaba era
+**saldo**, y mandaba a esperar algo que no se iba a arreglar solo. Ahora se mira
+el código que devuelve Google:
+
+| Código | Qué pasó | Qué hace el sistema |
+|---|---|---|
+| 402 | Se acabó el crédito prepago | No reintenta. Dice que hay que cargar saldo y dónde: <https://aistudio.google.com/billing> |
+| 429 | Demasiadas consultas por minuto o por día | Reintenta dos veces y dice que es el límite |
+| 503 | Google está saturado | Reintenta dos veces, la última con `gemini-3.5-flash-lite` |
+
+Vale para todo lo que usa la IA, porque el mensaje se arma en
+`preguntarAGemini`. Si `GEMINI_MODEL` está fijada en Railway, el modelo de
+repuesto no se usa: manda la variable.
 
 ### Medir en vez de suponer
 
