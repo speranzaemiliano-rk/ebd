@@ -1720,7 +1720,7 @@ tbody tr:hover{background:#FAFAFC}
           <h2>Envío de avisos de pago</h2>
           <input type="month" id="mailPeriodo" class="pill">
           <button class="btn sec chico" id="btnPreviewMail">Ver previsualización</button>
-          <button class="btn" id="btnEnviarMails">Enviar seleccionados</button>
+          <button class="btn" id="btnEnviarMails">Dejar borradores en Gmail</button>
         </div>
         <div id="avisoEmailjs"></div>
         <div id="tablaMails"></div>
@@ -1896,7 +1896,7 @@ tbody tr:hover{background:#FAFAFC}
 
         <div class="card">
           <h2>Adjuntar en Gmail</h2>
-          <p class="desc">Sin esto, «Enviar al cliente» descarga los papeles y abre el correo escrito: los archivos se arrastran a mano. Con esto, el sistema deja el correo <b>ya armado y con los archivos adentro</b>, como borrador en la casilla del estudio, para revisarlo y mandarlo.</p>
+          <p class="desc">Sin esto, «Enviar al cliente» descarga los papeles y abre el correo escrito: los archivos se arrastran a mano. Con esto, el sistema deja el correo <b>ya armado y con los archivos adentro</b>, como borrador en la casilla del estudio, para revisarlo y mandarlo. Es también lo que usa <b>Mails</b> para dejar de una vez los avisos de pago de varios clientes.</p>
           <div class="campo"><label>ID de cliente de Google</label>
             <input type="text" id="cfgGoogleClientId" placeholder="123456789-abc.apps.googleusercontent.com">
             <div class="ayuda">Se saca una sola vez, gratis, en la consola de Google Cloud.</div></div>
@@ -6392,6 +6392,7 @@ function pedirTokenGmail(interactivo){
       client_id: gmailClientId(),
       scope: GMAIL_SCOPE,
       hint: configCorreo().cuenta,
+      login_hint: configCorreo().cuenta,   /* así se llama hoy en la librería de Google */
       prompt: interactivo ? "consent" : "",
       callback: function(r){
         if (!r || !r.access_token){ rechazar(new Error("Google no dio el permiso")); return; }
@@ -6459,13 +6460,15 @@ function armarMimeConAdjuntos(para, asunto, cuerpo, adjuntos){
 
 /* Se usa el endpoint de subida (`/upload/…`) y no el común: el común corta
    cerca de los 5 MB y cuatro PDF lo pasan sin esfuerzo. */
-function crearBorradorGmail(token, mime){
+/* Con `idBorrador` pisa ese borrador en vez de crear otro. */
+function crearBorradorGmail(token, mime, idBorrador){
   /* Con AbortController y no sólo con un reloj: si la subida se estancó, hay
      que CORTARLA. Un fetch abandonado sigue ocupando la conexión y, con varios
      MB arriba, el intento siguiente compite contra el anterior. */
   var corte = typeof AbortController === "function" ? new AbortController() : null;
-  var pedido = fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media", {
-    method: "POST",
+  var pedido = fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts" +
+    (idBorrador ? "/" + encodeURIComponent(idBorrador) : "") + "?uploadType=media", {
+    method: idBorrador ? "PUT" : "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "message/rfc822" },
     body: mime,
     signal: corte ? corte.signal : undefined
@@ -6475,7 +6478,9 @@ function crearBorradorGmail(token, mime){
       try { d = JSON.parse(t); } catch (_) {}
       if (!r.ok){
         var msg = (d && d.error && d.error.message) || t.slice(0, 200) || ("HTTP " + r.status);
-        throw new Error(msg);
+        var err = new Error(msg);
+        err.status = r.status;
+        throw err;
       }
       return d;
     });
@@ -7284,7 +7289,7 @@ function vistaMailsCliente(id, c){
            : '<td class="num" style="color:var(--amar)">sin liquidar</td>') +
       "<td>" + (liq.enviado
         ? '<span class="badge b-verde">Enviado ' + esc((liq.fechaEnvio || "").slice(0,10).split("-").reverse().join("/")) + "</span>"
-        : '<span class="badge b-gris">Sin enviar</span>') + "</td>" +
+        : (insigniaBorrador(liq) || '<span class="badge b-gris">Sin enviar</span>')) + "</td>" +
       '<td style="white-space:nowrap">' +
         '<button type="button" class="btn-icono" title="Ver el mail" onclick="verMail(\'' + id + "','" + p + '\')">👁️</button>' +
         '<button type="button" class="btn-icono" title="Abrir en Gmail (sin adjuntos)" onclick="abrirEnGmail(\'' + id + "','" + p + '\')">📧</button>' +
@@ -10973,22 +10978,27 @@ function renderMails(){
      "{bloqueVep}","{bloqueRecategorizacion}","{observaciones}","{estudio}","{cuitEstudio}","{mailEstudio}","{telEstudio}"]
     .map(function(v){ return '<span class="mono">' + v + "</span>"; }).join(" · ");
 
-  var ejs = ESTADO.config.emailjs || {};
-  if (!ejs.serviceId || !ejs.templateId || !ejs.publicKey){
-    $("avisoEmailjs").innerHTML = '<div class="aviso warn"><span>⚠️</span><div><b>EmailJS no está configurado.</b> ' +
-      'Podés igual abrir cada mail en Gmail con el texto ya armado. Para el envío automático, cargá las claves en ' +
-      '<a href="#" onclick="irA(\'tabConfig\');return false;">Configuración</a>.</div></div>';
-  } else {
+  /* Con EmailJS cargado, la tanda sale sola por ahí, como siempre. Sin EmailJS
+     queda en borradores de Gmail. El botón dice cuál de las dos cosas hace. */
+  var conEmailjs = emailjsListo();
+  $("btnEnviarMails").textContent = conEmailjs ? "Enviar seleccionados" : "Dejar borradores en Gmail";
+  if (conEmailjs){
     $("avisoEmailjs").innerHTML = '<div class="aviso ok"><span>✅</span><div>EmailJS configurado. Los mails salen desde la casilla conectada del estudio.</div></div>';
+  } else if (gmailClientId()){
+    $("avisoEmailjs").innerHTML = '<div class="aviso info"><span>✉️</span><div><b>Dejar borradores en Gmail</b> arma el aviso de cada ' +
+      "cliente tildado y lo deja en los borradores de <b>" + esc(configCorreo().cuenta) + "</b>. No manda nada: los revisás y los mandás vos.</div></div>";
+  } else {
+    $("avisoEmailjs").innerHTML = '<div class="aviso warn"><span>⚠️</span><div><b>Falta conectar la casilla del estudio.</b> ' +
+      "Se hace una sola vez, en " + '<a href="#" onclick="irA(\'tabConfig\');return false;">Configuración</a>' +
+      " → <b>Adjuntar en Gmail</b>. Mientras tanto, el 📧 de cada fila abre el aviso ya escrito, de a un cliente.</div></div>";
   }
-  /* ⚠️ Lo que más confunde de esta pantalla: «Enviar seleccionados» manda el
-     aviso con los importes y NO adjunta nada —EmailJS recibe cinco textos y
-     ningún archivo—, y el 📧 de cada fila abre un link de redacción de Gmail,
-     que por definición no puede llevar archivos. El único que adjunta es el
+  /* ⚠️ Lo que más confunde de esta pantalla: el botón de la tanda manda
+     (o deja en borrador) el aviso con los importes y NO adjunta nada, y el 📧
+     de cada fila abre un link de redacción de Gmail, que por definición no puede llevar archivos. El único que adjunta es el
      📎, y hasta ahora no estaba en esta pantalla. */
   $("avisoEmailjs").innerHTML +=
     '<div class="aviso info"><span>📎</span><div><b>El aviso y los papeles son dos envíos distintos.</b> ' +
-    "<b>Enviar seleccionados</b> manda el aviso de pago con los importes, en texto, a todos los tildados: " +
+    "<b>" + $("btnEnviarMails").textContent + "</b> arma el aviso de pago con los importes, en texto, para todos los tildados: " +
     "<b>no lleva adjuntos</b>. Para mandar los papeles del mes —VEP, declaraciones juradas, acuses— usá el " +
     "<b>📎</b> de cada fila, que arma el correo con los archivos adentro.</div></div>";
 
@@ -11011,7 +11021,7 @@ function renderMails(){
     var tot = totalLiq(c, liq);
     var puede = mailsDe(c).length > 0 && tot > 0;
     html += "<tr>" +
-      '<td><input type="checkbox" class="chkMail" value="' + id + '"' + (puede ? "" : " disabled") + (puede && !liq.enviado ? " checked" : "") + "></td>" +
+      '<td><input type="checkbox" class="chkMail" value="' + id + '"' + (puede ? "" : " disabled") + (puede && !liq.enviado && !borradorDe(liq) ? " checked" : "") + "></td>" +
       "<td><b>" + esc(c.razonSocial) + "</b></td>" +
       "<td>" + (mailsDe(c).length
         ? mailsDe(c).map(esc).join('<br>')
@@ -11019,7 +11029,7 @@ function renderMails(){
       '<td class="num">' + (tot ? pesos(tot) : '<span style="color:var(--amar)">sin liquidar</span>') + "</td>" +
       "<td>" + (liq.enviado
         ? '<span class="badge b-verde">Enviado ' + (liq.fechaEnvio || "").slice(0,10).split("-").reverse().join("/") + "</span>"
-        : '<span class="badge b-gris">Sin enviar</span>') + "</td>" +
+        : (insigniaBorrador(liq) || '<span class="badge b-gris">Sin enviar</span>')) + "</td>" +
       '<td style="white-space:nowrap">' +
         '<button class="btn-icono" onclick="verMail(\'' + id + "','" + periodo + '\')" title="Ver el mail">👁️</button>' +
         '<button class="btn-icono" onclick="abrirEnGmail(\'' + id + "','" + periodo + '\')" title="Abrir en Gmail (sin adjuntos)">📧</button>' +
@@ -11073,12 +11083,7 @@ $("btnEnviarMails").onclick = function(){
                  .map(function(c){ return c.value; });
   if (!ids.length){ toast("Elegí al menos un cliente", "error"); return; }
 
-  var ejs = ESTADO.config.emailjs || {};
-  if (!ejs.serviceId || !ejs.templateId || !ejs.publicKey){
-    toast("Falta configurar EmailJS. Usá el botón de Gmail por cliente.", "error");
-    irA("tabConfig");
-    return;
-  }
+  if (!emailjsListo()){ confirmarBorradores(ids, periodo); return; }
 
   abrirModal("Confirmar envío",
     '<div class="aviso warn"><span>⚠️</span><div>Se van a enviar <b>' + ids.length + " correos</b> a los clientes seleccionados, " +
@@ -11132,6 +11137,277 @@ function enviarMails(ids, periodo){
     });
   }
   siguiente();
+}
+
+/* ---------- LA TANDA, COMO BORRADORES DE GMAIL ----------
+   Un borrador NO es un mail enviado. Por eso no se toca `enviado` —que en
+   Inicio da al cliente por liquidado— y se anota aparte, en
+   liquidaciones/<cliente>/<período>/borrador:
+
+     { intento }            se estaba por crear y no se sabe si llegó
+     { id, mensaje, fecha } está creado, y éste es su número en Gmail
+
+   El `intento` se escribe ANTES de pedirle nada a Gmail. Si se corta la luz
+   entre que Gmail lo crea y se guarda el número, el reintento sabe que tiene
+   que ir a buscarlo en vez de crear otro igual. */
+var ESPERA_PERMISO_TANDA = 120000;   /* la primera vez hay que leer y aceptar */
+var _tandaEnCurso = false;
+
+function emailjsListo(){
+  var ejs = ESTADO.config.emailjs || {};
+  return !!(ejs.serviceId && ejs.templateId && ejs.publicKey);
+}
+
+/* El borrador ya creado, o null. Un intento a medias no cuenta. */
+function borradorDe(liq){
+  var b = (liq || {}).borrador;
+  return b && b.id ? b : null;
+}
+function insigniaBorrador(liq){
+  var b = borradorDe(liq);
+  if (!b) return "";
+  var f = new Date(b.fecha);
+  return '<span class="badge b-azul" title="Está en los borradores de Gmail: falta mandarlo">Borrador ' +
+    (isNaN(f) ? "" : [f.getDate(), f.getMonth() + 1].map(function(n){ return String(n).padStart(2, "0"); }).join("/") +
+      "/" + f.getFullYear()) + "</span>";
+}
+
+function urlDeLosBorradores(){ return urlDeLaBandeja() + "#drafts"; }
+
+function confirmarBorradores(ids, periodo){
+  if (_tandaEnCurso){ toast("Todavía se están armando los borradores anteriores", "error"); return; }
+
+  if (!gmailClientId()){
+    abrirModal("Falta conectar la casilla del estudio",
+      '<div class="aviso info"><span>✉️</span><div>Para dejar los borradores, Google tiene que darle permiso al sistema. ' +
+      "Es gratis y se hace <b>una sola vez</b>, en <b>Configuración → Adjuntar en Gmail</b>" +
+      (esAdminRol() ? "" : ". Lo tiene que hacer un <b>admin</b>") + ".</div></div>" +
+      '<div class="ayuda">«Cómo se saca» tiene el paso a paso. Mientras tanto, el 📧 de cada fila abre el aviso ya escrito.</div>',
+      [
+        { texto:"Cómo se saca", clase:"sec", accion:function(){ $("btnComoGmail").onclick(); } },
+        { texto:"Ir a Configuración", accion:function(){ cerrarModal(); irA("tabConfig"); } }
+      ]);
+    return;
+  }
+  if (!gmailListo()){
+    toast("No cargó la librería de Google. Recargá la página; si sigue, puede ser un bloqueador de anuncios.", "error");
+    return;
+  }
+
+  var conBorrador = ids.filter(function(id){ return borradorDe(liqDe(id, periodo)); }).length;
+  abrirModal("Dejar borradores en Gmail",
+    '<div class="aviso info"><span>✉️</span><div>Quedan <b>' + ids.length + (ids.length === 1 ? " borrador" : " borradores") +
+      "</b> en <b>" + esc(configCorreo().cuenta) + "</b>, con los importes de " + periodoLargo(periodo) +
+      ". <b>No se manda nada</b>: los revisás y los mandás vos desde Gmail. Van sin adjuntos.</div></div>" +
+    (conBorrador
+      ? '<div class="aviso warn"><span>⚠️</span><div><b>' + conBorrador + (conBorrador === 1 ? " ya tiene" : " ya tienen") +
+        " borrador</b>: se vuelve a escribir con los datos de ahora. Si lo habías retocado en Gmail, ese cambio se pierde.</div></div>"
+      : "") +
+    '<ul class="lista-simple">' + ids.map(function(id){
+      return _filaTanda(id, periodo, insigniaBorrador(liqDe(id, periodo)));
+    }).join("") + "</ul>",
+    [
+      { texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
+      { texto:"Dejar " + ids.length + (ids.length === 1 ? " borrador" : " borradores"), id:"btnConfirmBorradores",
+        accion:function(){ dejarBorradores(ids, periodo); } }
+    ], "ancho");
+}
+
+function _filaTanda(id, periodo, estado){
+  var c = ESTADO.clientes[id];
+  return '<li><div class="crece"><div class="tit">' + esc(c.razonSocial) + '</div><div class="sub">' + esc(paraDe(c)) +
+    '</div><div class="sub" id="tandaNota_' + id + '"></div></div><span id="tandaEstado_' + id + '">' + estado + "</span>" +
+    "<b>" + pesos(armarMail(id, periodo).total) + "</b></li>";
+}
+
+/* Con el cuadro cerrado los elementos no están y la tanda sigue igual. */
+function _marcarTanda(id, clase, texto, nota){
+  var e = $("tandaEstado_" + id), n = $("tandaNota_" + id);
+  if (e) e.innerHTML = '<span class="badge ' + clase + '">' + texto + "</span>";
+  if (n) n.textContent = nota || "";
+}
+
+function dejarBorradores(ids, periodo){
+  if (_tandaEnCurso) return;
+  _tandaEnCurso = true;
+
+  /* Lo que se veía al confirmar. Si cuando le toca a un cliente en la base hay
+     OTRO borrador, lo dejó alguien más mientras tanto y no se pisa. */
+  var vistos = {};
+  ids.forEach(function(id){ vistos[id] = (borradorDe(liqDe(id, periodo)) || {}).id || ""; });
+
+  /* El permiso se pide acá, dentro del clic: más tarde el navegador bloquea la
+     ventanita de Google. */
+  var permiso = conLimite(pedirTokenGmail(false), ESPERA_PERMISO_TANDA, "El permiso de Google");
+
+  abrirModal("Dejando los borradores…",
+    '<div id="tandaResumen"><div class="aviso info"><span>⏳</span><div>Esperando el permiso de Google. Si se abrió una ' +
+      "ventanita, elegí <b>" + esc(configCorreo().cuenta) + "</b>.</div></div></div>" +
+    '<ul class="lista-simple">' + ids.map(function(id){
+      return _filaTanda(id, periodo, '<span class="badge b-gris">En espera</span>');
+    }).join("") + "</ul>",
+    [{ texto:"Cerrar", clase:"gris", accion:cerrarModalPedido }], "ancho");
+
+  var listos = 0, pendientes = ids.slice(), motivoCorte = "", seguidas = 0;
+
+  function resumen(clase, icono, html){
+    if ($("tandaResumen")) $("tandaResumen").innerHTML =
+      '<div class="aviso ' + clase + '"><span>' + icono + "</span><div>" + html + "</div></div>";
+  }
+
+  function uno(i){
+    if (i >= ids.length || motivoCorte) return Promise.resolve();
+    var id = ids[i];
+    if (!gmailTokenVivo()){ motivoCorte = "Se venció el permiso de Google"; return Promise.resolve(); }
+
+    resumen("info", "⏳", "Armando " + (i + 1) + " de " + ids.length + "…");
+    _marcarTanda(id, "b-azul", "Armando…");
+
+    return dejarUnBorrador(_gmToken.valor, id, periodo, vistos[id]).then(function(nota){
+      listos++; seguidas = 0;
+      pendientes = pendientes.filter(function(x){ return x !== id; });
+      _marcarTanda(id, "b-verde", "En borradores", nota);
+    }).catch(function(e){
+      _marcarTanda(id, "b-rojo", "No se pudo", motivoDe(e));
+      seguidas++;
+      /* 401 y 403 son del permiso y 429 es el límite de Gmail: a los que siguen
+         les pasaría lo mismo. Tres seguidas es que se cayó la conexión. */
+      if (e && e.status === 401) _gmToken = null;
+      if ((e && [401, 403, 429].indexOf(e.status) !== -1) || seguidas === 3) motivoCorte = motivoDe(e);
+    }).then(function(){ return uno(i + 1); });
+  }
+
+  permiso.then(function(token){ return revisarCasilla(token); })
+    .then(function(){ return uno(0); })
+    .catch(function(e){ motivoCorte = motivoDe(e); })
+    .then(function(){
+      _tandaEnCurso = false;
+      pendientes.forEach(function(id){
+        var e = $("tandaEstado_" + id);
+        if (e && e.textContent === "En espera") _marcarTanda(id, "b-gris", "Sin hacer");
+      });
+
+      var faltan = pendientes.length;
+      var cuenta = listos + (listos === 1 ? " borrador listo" : " borradores listos");
+      if ($("tandaResumen")){
+        $("modalTitulo").textContent = faltan ? "Quedaron clientes sin borrador" : "Borradores listos";
+        resumen(faltan ? "warn" : "ok", faltan ? "⚠️" : "✅",
+          "<b>" + cuenta + "</b>" + (faltan ? " y " + faltan + " sin hacer" : "") + "." +
+          (motivoCorte ? " Se cortó: " + esc(motivoCorte) + "." : "") +
+          (listos ? " Todavía no se mandó nada: revisalos y mandalos desde Gmail." : ""));
+        var pie = [{ texto:"Cerrar", clase:"gris", accion:cerrarModalPedido }];
+        if (listos) pie.push({ texto:"Ver en Gmail", clase: faltan ? "sec" : "", accion:function(){ _clickEnlace(urlDeLosBorradores(), true); } });
+        if (faltan) pie.push({ texto:"Reintentar " + (faltan === 1 ? "el que falta" : "los " + faltan + " que faltan"),
+                               id:"btnReintentarTanda", accion:function(){ dejarBorradores(pendientes, periodo); } });
+        _modalBotones = pie;
+        _pintarPieModal(pie);
+      }
+      toast(cuenta + (faltan ? " · " + faltan + " sin hacer" : ""), faltan ? "error" : "ok");
+      renderMails();
+    });
+}
+
+/* En la ventanita de Google se puede elegir cualquier cuenta. Si no es la del
+   estudio, los avisos quedarían en la casilla personal de alguien. */
+function revisarCasilla(token){
+  return gmailLeer(token, "profile").then(function(p){
+    var dio = (p && p.emailAddress) || "", cuenta = configCorreo().cuenta;
+    if (_mailNormalizado(dio) === _mailNormalizado(cuenta)) return;
+    _gmToken = null;
+    throw new Error("el permiso lo dio " + (dio || "otra cuenta") + " y la casilla del estudio es " + cuenta +
+      ". Reintentá eligiendo esa, o cambiala en Configuración → Datos del estudio");
+  });
+}
+
+function gmailLeer(token, ruta){
+  return conLimite(fetch("https://gmail.googleapis.com/gmail/v1/users/me/" + ruta, {
+    headers: { Authorization: "Bearer " + token }
+  }).then(function(r){
+    return r.json().catch(function(){ return null; }).then(function(d){
+      if (r.ok) return d;
+      if (r.status === 401) _gmToken = null;
+      var e = new Error((d && d.error && d.error.message) || "Gmail respondió " + r.status);
+      e.status = r.status;
+      throw e;
+    });
+  }), ESPERA_INDICE, "Gmail");
+}
+
+/* Deja el borrador de UN cliente. Devuelve la aclaración para la fila, o "". */
+function dejarUnBorrador(token, id, periodo, visto){
+  var rama = ref("liquidaciones/" + id + "/" + periodo + "/borrador");
+  var m = armarMail(id, periodo);
+  var mime = armarMimeConAdjuntos(m.para, m.asunto, m.cuerpo, []);
+
+  function anotar(datos){
+    return conLimite(rama.set(datos), ESPERA_INDICE, "La base").then(function(){ _recordar(datos); });
+  }
+  function _recordar(datos){
+    if (!ESTADO.liquidaciones[id]) ESTADO.liquidaciones[id] = {};
+    if (!ESTADO.liquidaciones[id][periodo]) ESTADO.liquidaciones[id][periodo] = {};
+    ESTADO.liquidaciones[id][periodo].borrador = datos;
+  }
+  function creado(d, nota){
+    if (!d || !d.id) throw new Error("Gmail no devolvió el borrador");
+    var datos = { id: d.id, mensaje: (d.message && d.message.id) || "", fecha: new Date().toISOString() };
+    _recordar(datos);
+    return anotar(datos).then(function(){ return nota; }, function(){
+      return "Quedó en Gmail, pero no pude anotarlo acá";
+    });
+  }
+  function nuevo(desde, nota){
+    return anotar({ intento: desde })
+      .then(function(){ return crearBorradorGmail(token, mime); })
+      .then(function(d){ return creado(d, nota); });
+  }
+
+  return conLimite(rama.once("value"), ESPERA_INDICE, "La base").then(function(s){
+    var antes = s.val() || {};
+
+    if (antes.id && antes.id !== visto){
+      _recordar(antes);
+      return "Ya lo había dejado otra persona: no lo toqué";
+    }
+    if (antes.id){
+      return crearBorradorGmail(token, mime, antes.id).then(function(d){
+        return creado(d, "Actualizado");
+      }, function(e){
+        /* Mandado o borrado, ese número ya no es de un borrador. */
+        if (e.status !== 404 && !/not a draft/i.test(motivoDe(e))) throw e;
+        return nuevo(Date.now(), "El anterior ya no estaba en borradores (se mandó o se borró): es uno nuevo");
+      });
+    }
+    if (antes.intento){
+      return buscarBorradorSuelto(token, m, antes.intento).then(function(idGmail){
+        return idGmail
+          ? crearBorradorGmail(token, mime, idGmail).then(function(d){ return creado(d, "Había quedado a medias: es el mismo"); })
+          : nuevo(antes.intento, "");
+      });
+    }
+    return nuevo(Date.now(), "");
+  });
+}
+
+/* El borrador que pudo haber quedado de un intento cortado: mismo destinatario,
+   mismo asunto, y creado desde ese intento (con cinco minutos de margen, por si
+   el reloj de la computadora atrasa). */
+function buscarBorradorSuelto(token, m, desde){
+  var q = "to:" + m.para.split(",")[0].trim() + " after:" + (Math.floor(desde / 1000) - 300);
+  function limpio(t){ return String(t || "").replace(/\s+/g, " ").trim(); }
+
+  return gmailLeer(token, "drafts?maxResults=20&q=" + encodeURIComponent(q)).then(function(d){
+    var lista = (d && d.drafts) || [];
+    function mirar(i){
+      if (i >= lista.length) return null;
+      return gmailLeer(token, "drafts/" + encodeURIComponent(lista[i].id) + "?format=metadata").then(function(b){
+        var asunto = (((b.message || {}).payload || {}).headers || []).filter(function(h){
+          return String(h.name).toLowerCase() === "subject";
+        }).map(function(h){ return limpio(h.value); })[0] || "";
+        return asunto === limpio(m.asunto) || asunto === limpio(_cabeceraMime(m.asunto)) ? b.id : mirar(i + 1);
+      });
+    }
+    return mirar(0);
+  });
 }
 
 $("btnGuardarPlantilla").onclick = function(){
@@ -13588,7 +13864,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v97";
+var VERSION_APP = "v98";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------

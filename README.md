@@ -943,7 +943,7 @@ adjunta y nunca adjuntó**.
 
 | Botón | Qué manda |
 |---|---|
-| **Enviar seleccionados** (Mails) | El aviso de pago con los importes, por EmailJS. **Texto, sin adjuntos.** |
+| **Dejar borradores en Gmail** (Mails) | El aviso de pago con los importes, un borrador por cliente tildado. **Texto, sin adjuntos.** Con EmailJS cargado el botón se llama **Enviar seleccionados** y los manda. |
 | **📧** de cada fila | Abre Gmail con el texto escrito. Un link de redacción **no puede llevar archivos**: lo prohíbe Gmail, no es algo que falte programar. |
 | **📎** de cada fila | **Los papeles del mes, adjuntos.** |
 
@@ -961,6 +961,25 @@ Dos arreglos que venían con esto:
   ignoraba el modo «programa del equipo» (abría Gmail igual) y no ponía
   `authuser`, así que abría la **cuenta personal** que hubiera quedado logueada
   en esa computadora en vez de la casilla del estudio.
+
+### La tanda de avisos queda en borradores de Gmail
+
+El botón de **Mails** pedía una cuenta de EmailJS y sin ella no hacía nada.
+Ahora usa el mismo permiso de **redactar** del 📎 (Configuración → *Adjuntar en
+Gmail*) y deja **un borrador por cada cliente tildado** en la casilla del
+estudio. Si EmailJS está cargado, sigue mandando por ahí, como antes.
+
+- **Borrador no es enviado.** El cliente queda con la pastilla «Borrador» y no
+  con «Enviado», y en Inicio no cuenta como mail salido. El sistema no se entera
+  de cuándo se mandó: el permiso no alcanza para mirar los enviados.
+- **No se duplican.** Antes de crear cada uno se anota el intento en
+  `liquidaciones/<cliente>/<mes>/borrador`, y al terminar, el número de borrador.
+  Si se corta en el medio, el reintento busca en Gmail si aquél llegó a crearse.
+  Volver a tildar a uno que ya tiene borrador **lo actualiza**.
+- **Va a la casilla del estudio o no va.** Antes de empezar se compara la cuenta
+  que dio el permiso con la configurada; si es otra, no crea nada y lo dice.
+- Cada cliente muestra su resultado. Un correo mal escrito no frena a los demás;
+  un permiso vencido sí, y ofrece seguir con los que faltan.
 
 ### Los adjuntos van adentro del mail
 
