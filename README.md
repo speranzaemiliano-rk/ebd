@@ -53,6 +53,18 @@ filtra: nombre, CUIT, actividad, categoría, impuesto, honorario y situación. S
 suman entre sí y con el buscador de arriba, y la ✕ del final los limpia todos.
 Abajo dice cuántos clientes quedaron de cuántos.
 
+## El socio a cargo, desde la ficha
+
+Al cargar o editar un cliente se elige **qué socio se encarga**. Es el mismo
+tilde del cuadro de **Socios**, puesto desde el otro lado: ese socio se lleva el
+100% de lo que paga el cliente, y cambiarlo también cambia el reparto de lo ya
+cobrado.
+
+- Si el cliente está **repartido entre varios** o tiene un porcentaje propio, la
+  ficha lo muestra pero no lo toca: eso se cambia en Socios.
+- Sólo lo elige un **admin**, igual que en Socios. Un editor carga el cliente y
+  queda «sin socio» hasta que un admin lo asigne.
+
 ## Entrar a un cliente
 
 Tocar un cliente en el listado ya no abre una ventana: **se entra al cliente**.
