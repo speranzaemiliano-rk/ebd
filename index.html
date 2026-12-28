@@ -4364,6 +4364,9 @@ function formCliente(c, idCliente){
       '<div class="ayuda">Sirve el CPA de 8 caracteres o el código viejo de 4 dígitos.</div></div>' +
   '</div>' +
 
+  '<div class="seccion-tit">Socio a cargo</div>' +
+  campoSocio(c, idCliente) +
+
   '<div class="seccion-tit">Monotributo</div>' +
   '<div class="grid g3">' +
     '<div class="campo"><label>Actividad *</label><select id="fcActividad">' +
@@ -4709,6 +4712,7 @@ function guardarFormCliente(id){
   if (dup.length){ toast("Ya existe un cliente con ese CUIT", "error"); return; }
 
   var acts = leerFilasActividades();
+  var socioElegido = _socioDelForm();
 
   var datos = {
     razonSocial: nombre,
@@ -4764,7 +4768,7 @@ function guardarFormCliente(id){
     modificado: new Date().toISOString()
   };
 
-  var p;
+  var p, falloSocio = "";
   if (id){
     p = guardarCliente(id, datos);
   } else {
@@ -4780,6 +4784,9 @@ function guardarFormCliente(id){
     var pendientes = [guardarClavesDeFicha(id, cuit).catch(function(e){
       toast("El cliente se guardó, pero las claves no: " + e.message, "error");
     })];
+    pendientes.push(guardarSocioDeFicha(id, socioElegido).catch(function(e){
+      falloSocio = "El cliente se guardó, pero el socio a cargo no: " + explicarError(e);
+    }));
     if (_constanciaArchivo){
       pendientes.push(guardarConstanciaDeCliente(id, _constanciaArchivo.file, _constanciaArchivo.organismo));
       _constanciaArchivo = null;
@@ -4787,7 +4794,7 @@ function guardarFormCliente(id){
     return Promise.all(pendientes);
   }).then(function(){
     cerrarModal();
-    toast("Cliente guardado", "ok");
+    toast(falloSocio || "Cliente guardado", falloSocio ? "error" : "ok");
     renderClientes(); renderHome();
     llenarSelectClientes($("impCliente"), false);
     llenarSelectClientes($("verCompCliente"), true);
@@ -5453,6 +5460,8 @@ function _volcarEnElForm(d){
     toggleBienesPersonales();
   }
   p("fcCategoria", d.categoriaActual); p("fcMunicipio", d.municipio);
+  /* Va derecho y no con p(): «sin socio» es un valor vacío, y también vale. */
+  if (_socioDelForm() !== null && d.socioACargo !== null) $("fcSocio").value = d.socioACargo;
   var dom = d.domicilio || {};
   p("fcDomCalle", dom.calle); p("fcDomPiso", dom.piso); p("fcDomLocalidad", dom.localidad);
   p("fcDomProvincia", dom.provincia); p("fcDomCp", dom.cp);
@@ -5480,6 +5489,7 @@ function _datosDelFormCliente(){
        destildaba el casillero sin que nadie lo note. */
     bienesPersonales: !!($("fcBienesPersonales") || {}).checked,
     categoriaActual: v("fcCategoria"),
+    socioACargo: _socioDelForm(),   /* sólo viaja en el formulario: no se guarda en el cliente */
     actividades: acts,
     actividadIIBB: (acts[0] || {}).descripcion || "",
     codigoNAES: (acts[0] || {}).codigo || "",
@@ -13473,7 +13483,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v93";
+var VERSION_APP = "v94";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
@@ -14394,6 +14404,81 @@ function repartoDeCliente(clienteId){
     asignados.forEach(function(sid){ out[sid] = (Number(ESTADO.socios[sid].porcentaje) || 0) * 100 / suma; });
   }
   return out;
+}
+
+/* ---------- EL SOCIO A CARGO, DESDE LA FICHA DEL CLIENTE ----------
+   No es un dato nuevo: es el mismo tilde del cuadro de Socios, puesto desde el
+   otro lado. Guardarlo aparte en el cliente dejaría dos respuestas distintas a
+   «quién lo atiende», y sólo una movería el reparto.
+
+   La ficha maneja el caso simple, un socio que se lleva el 100%. Si el cliente
+   está repartido entre varios, o tiene un porcentaje propio, acá se muestra y
+   no se toca: elegir uno borraría un reparto cargado a mano. */
+function sociosDeCliente(clienteId){
+  if (!clienteId) return [];
+  return sociosOrdenados(true).filter(function(sid){ return asignacionSocio(sid, clienteId); });
+}
+
+function repartoEspecial(clienteId){
+  var a = sociosDeCliente(clienteId);
+  if (a.length > 1) return true;
+  var p = a.length ? pctPropio(a[0], clienteId) : null;
+  return p !== null && p !== 100;
+}
+
+function nombresSociosDe(clienteId){
+  return sociosDeCliente(clienteId).map(function(sid){ return ESTADO.socios[sid].nombre || ""; }).join(", ");
+}
+
+/* `c.socioACargo` sólo viene cuando la ficha se rearma después de leer una
+   constancia: es lo que ya se había elegido. */
+function campoSocio(c, clienteId){
+  var activos  = sociosOrdenados(true);
+  var actual   = clienteId ? (sociosDeCliente(clienteId)[0] || "") : (c.socioACargo || "");
+  var especial = repartoEspecial(clienteId);
+  var puede    = esAdminRol() && activos.length && !especial;
+
+  var ayuda;
+  if (_sociosBloqueado)     ayuda = "No se pudieron leer los socios: la pestaña Socios explica cómo arreglarlo.";
+  else if (!activos.length) ayuda = "Todavía no hay socios cargados. Se cargan en la pestaña <b>Socios</b>.";
+  else if (especial)        ayuda = "Este cliente tiene un reparto propio. Se cambia en la pestaña <b>Socios</b>.";
+  else if (!esAdminRol())   ayuda = "Lo elige un administrador, porque define cómo se reparte lo que se cobra.";
+  else ayuda = "Se lleva el 100% de lo que paga este cliente. Para repartirlo entre varios, andá a la pestaña <b>Socios</b>." +
+    (clienteId ? " Si lo cambiás, <b>también cambia el reparto de lo que ya se cobró</b>." : "");
+
+  return '<div class="campo"><label>¿Qué socio se encarga?</label>' +
+    '<select id="fcSocio"' + (puede ? "" : " disabled") + ">" +
+      (especial
+        ? '<option value="">' + esc(nombresSociosDe(clienteId)) + "</option>"
+        : '<option value="">— sin socio —</option>' + activos.map(function(sid){
+            return '<option value="' + esc(sid) + '"' + (sid === actual ? " selected" : "") + ">" +
+              esc(ESTADO.socios[sid].nombre || "") + "</option>";
+          }).join("")) +
+    '</select><div class="ayuda">' + ayuda + "</div></div>";
+}
+
+/* null = el campo no se podía tocar, así que no hay nada para guardar. No es
+   lo mismo que "", que es haber elegido «sin socio». */
+function _socioDelForm(){
+  var e = $("fcSocio");
+  return e && !e.disabled ? e.value : null;
+}
+
+/* Sólo escribe si cambió: guardar la ficha por otro motivo no toca el reparto. */
+function guardarSocioDeFicha(clienteId, elegido){
+  var antes = sociosDeCliente(clienteId)[0] || "";
+  if (elegido === null || elegido === antes || repartoEspecial(clienteId)) return Promise.resolve();
+  var updates = {};
+  if (antes)   updates["socios/" + antes   + "/clientes/" + clienteId] = null;
+  if (elegido) updates["socios/" + elegido + "/clientes/" + clienteId] = { asignado: true };
+  return ref("").update(updates).then(function(){
+    if (antes) delete ESTADO.socios[antes].clientes[clienteId];
+    if (elegido){
+      var so = ESTADO.socios[elegido];
+      if (!so.clientes) so.clientes = {};
+      so.clientes[clienteId] = { asignado: true };
+    }
+  });
 }
 
 function cobradoDelAnio(clienteId, anio){
