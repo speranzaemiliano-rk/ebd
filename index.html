@@ -975,6 +975,44 @@ tbody tr:hover{background:#FAFAFC}
 }
 .seccion-tit:first-child{margin-top:0}
 
+/* ---------- UN BLOQUE POR IMPUESTO ----------
+   En la liquidación, los cuatro impuestos piden casi los mismos campos. Con
+   un título y una rayita entre uno y otro, al bajar se perdía en cuál se
+   estaba cargando. Cada uno va en su recuadro, con el nombre en una franja del
+   mismo color que su etiqueta en la lista de clientes. */
+.imp-arca{--imp:var(--azul)}
+.imp-arba{--imp:var(--violeta)}
+.imp-agip{--imp:var(--amar)}
+.imp-municipal{--imp:var(--gris)}
+.imp-bloque{
+  border:2px solid var(--imp);border-radius:var(--r2);margin:0 0 36px;overflow:hidden;
+}
+/* Grande y en blanco sobre el color pleno: tiene que leerse de un vistazo
+   también con la página achicada en el navegador. */
+.imp-tit{
+  background:var(--imp);color:#fff;padding:13px 18px 14px;
+  font-size:28px;font-weight:700;letter-spacing:-.022em;line-height:1.2;
+}
+.imp-cuerpo{padding:18px 18px 2px}
+.imp-cuerpo input[type=file]{max-width:100%}
+/* En el celular el recuadro le saca ancho al contenido: el botón «Entrar a…»
+   pasa abajo del texto en vez de apretarlo contra el borde. */
+@media(max-width:640px){
+  .imp-tit{padding:11px 14px 12px;font-size:23px}
+  .imp-cuerpo{padding:14px 14px 0}
+  [id^="lqEnteCaja_"] .aviso{flex-wrap:wrap}
+  [id^="lqEnteCaja_"] .aviso .crece{flex:1 1 calc(100% - 40px);min-width:0}
+}
+
+/* En la grilla de todos los clientes: una línea entre columna y columna, y
+   arriba de cada impuesto su color. Las columnas 2 a 5 son los impuestos y la
+   6 es el total. En el celular no corre: ahí cada fila es una tarjeta. */
+@media(min-width:641px){
+  .grilla-liq tr:not(.fila-filtros) > :nth-child(n+2):nth-child(-n+6),
+  .grilla-liq .fila-filtros > :nth-child(n+2):nth-child(-n+3){border-left:1px solid var(--borde)}
+  .grilla-liq th[class*="imp-"]{box-shadow:inset 0 3px 0 var(--imp)}
+}
+
 /* ---------- EN EL CELULAR ----------
    El sistema se usa tanto desde el teléfono como desde la computadora, y con
    el diseño de escritorio achicado no alcanzaba: la barra de arriba no entraba
@@ -9291,9 +9329,9 @@ function renderLiquidacion(){
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">' +
       '<span class="ayuda">Ordenar por</span>' +
       selectorOrden(ORDEN_LIQ, CAMPOS_ORDEN_LIQ, O, "selOrdenLiq") + "</div>" +
-    '<div class="tabla-wrap"><table><thead><tr>' +
+    '<div class="tabla-wrap grilla-liq"><table><thead><tr>' +
       thOrden(ORDEN_LIQ, "cliente", "Cliente", O) +
-      IMPUESTOS.map(function(i){ return thOrden(ORDEN_LIQ, i.clave, i.corto, O, "num"); }).join("") +
+      IMPUESTOS.map(function(i){ return thOrden(ORDEN_LIQ, i.clave, i.corto, O, "num imp-" + i.clave); }).join("") +
       thOrden(ORDEN_LIQ, "total", "Total", O, "num") +
       thOrden(ORDEN_LIQ, "veps", "VEP", O) +
       thOrden(ORDEN_LIQ, "estado", "Estado", O) +
@@ -10488,7 +10526,8 @@ function editarLiquidacion(clienteId, periodo){
     if (!(c.impuestos && c.impuestos[i.clave])) return;
     var d = liq[i.clave] || {};
     var nombre = i.clave === "municipal" ? "Tasa municipal — " + (c.municipio || "sin municipio") : i.nombre;
-    html += '<div class="seccion-tit">' + esc(nombre) + "</div>" +
+    html += '<div class="imp-bloque imp-' + i.clave + '"><div class="imp-tit">' + esc(nombre) + "</div>" +
+      '<div class="imp-cuerpo">' +
       '<div id="lqEnteCaja_' + i.clave + '">' + bloqueEnteDeLaLiquidacion(clienteId, periodo, i.clave) + "</div>" +
       calculoIIBB(c, clienteId, periodo, i.clave, d) +
       (i.clave === "arba" ? bloqueUnificadoArba(clienteId) : "") +
@@ -10516,7 +10555,7 @@ function editarLiquidacion(clienteId, periodo){
       '<div class="campo"><label>Link al VEP (opcional)</label>' +
         '<input type="text" id="lq_' + i.clave + '_link" value="' + esc(d.link || "") + '" placeholder="https://…"></div>' +
       (i.clave === "municipal" ? '<div id="lqSitioMuni">' + bloqueSitioMunicipio(clienteId) + "</div>" : "") +
-      bloqueVepArchivo(i.clave, d);
+      bloqueVepArchivo(i.clave, d) + "</div></div>";
   });
 
   /* Los que el cliente no tiene tildados en su ficha. Antes había que salir a
@@ -13549,7 +13588,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v96";
+var VERSION_APP = "v97";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
