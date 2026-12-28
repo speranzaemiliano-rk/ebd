@@ -1334,8 +1334,13 @@ un aviso. Usá GitHub Pages, o serví la carpeta por HTTP desde tu máquina.
 6. **Recategorización** → mirá el semáforo.
 
 La escala de ARCA vigente desde el 01/08/2026 ya viene cargada. Cuando publiquen la
-próxima (enero 2027), andá a **Escalas ARCA → + Nueva vigencia** en vez de editar la
-existente: así los cálculos de períodos anteriores siguen dando bien.
+próxima (sale en enero de 2027 y rige desde el 01/02/2027), andá a **Escalas ARCA →
++ Nueva vigencia** en vez de editar la existente: así los cálculos de períodos
+anteriores siguen dando bien.
+
+La recategorización de enero se compara con la escala que rige desde el 1/2, y la de
+julio con la del 1/8. Mientras esa escala no esté cargada, la pantalla avisa que el
+resultado es provisorio y el mail al cliente no menciona la recategorización.
 
 Las **alícuotas de ARBA 2026** también vienen cargadas: se traen con un botón
 desde **Alícuotas IIBB → Cargar la tabla** (ver más abajo). Las de AGIP se cargan
