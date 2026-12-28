@@ -1483,6 +1483,7 @@ tbody tr:hover{background:#FAFAFC}
         <div class="card-head">
           <h2>Clientes</h2>
           <button class="btn sec chico" id="btnExportClientes">Exportar CSV</button>
+          <button class="btn sec" id="btnImportarClientes">📥 Importar planilla</button>
           <button class="btn sec" id="btnDesdeConstancia">📄 Desde una constancia</button>
           <button class="btn" id="btnNuevoCliente">+ Nuevo cliente</button>
         </div>
@@ -2448,7 +2449,7 @@ function esAdminRol(){ return ESTADO.rol === "admin"; }
 /* Botones fijos del HTML. Los que se arman con template strings se filtran
    dentro de cada render con puedeEscribir(). Al agregar un botón que guarde
    datos, sumarlo también a una de estas dos listas. */
-var BOTONES_ESCRITURA = ["btnNuevoCliente","btnDesdeConstancia","btnCargaManual","btnRecalcularLiq",
+var BOTONES_ESCRITURA = ["btnNuevoCliente","btnDesdeConstancia","btnImportarClientes","btnCargaManual","btnRecalcularLiq",
                          "btnEnviarMails","btnHonGenerar","btnHonActualizar","btnNuevoMovimiento",
                          "btnTraerArca","btnTraerPortal","btnSubirArchivo","btnGuardarMuni"];
 var BOTONES_ADMIN     = ["btnNuevaEscala","btnGuardarEscala","btnGuardarEstudio",
@@ -7280,6 +7281,520 @@ function bajarCSV(filas, nombre){
   a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
 }
+/* ==========================================================================
+   IMPORTAR CLIENTES DESDE LA PLANILLA
+
+   Son tres pasos y sólo el último escribe en la base:
+
+   1. LEER: se busca la hoja «Clientes» y la fila de títulos. Las columnas se
+      reconocen por el título y no por la posición, así que se pueden mover,
+      sacar o agregar sin romper nada.
+   2. ANALIZAR: cada fila termina siendo nueva, ya cargada o con error. No toca
+      la base ni la pantalla: recibe filas y devuelve qué haría con cada una.
+   3. GUARDAR: todo junto en una sola escritura. Firebase la acepta entera o la
+      rechaza entera, así que no puede quedar por la mitad.
+
+   Con un cliente que ya está cargado no se hace NADA salvo que quien importa
+   lo elija, y una celda vacía de la planilla nunca borra lo que ya había.
+   ========================================================================== */
+
+/* Los lectores devuelven el valor ya listo para guardar, o tiran un Error con
+   el motivo en castellano: es el texto que se ve en la vista previa. */
+function _celdaTexto(v){ return String(v).replace(/\s+/g, " ").trim(); }
+function _celdaMail(v){
+  var t = _celdaTexto(v);
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(t)) throw new Error("el correo «" + t + "» está mal escrito");
+  return t;
+}
+function _celdaSiNo(v){
+  var t = normHeader(v);
+  if (["si","s","x","true","1"].indexOf(t) !== -1) return true;
+  if (["no","n","false","0"].indexOf(t) !== -1) return false;
+  throw new Error("va SI o NO, y dice «" + _celdaTexto(v) + "»");
+}
+function _celdaActividad(v){
+  var t = normHeader(v);
+  if (/servicio/.test(t)) return "servicios";
+  if (/bienes|muebles/.test(t)) return "bienes";
+  if (/mixto/.test(t)) return "mixto";
+  throw new Error("va servicios, bienes o mixto, y dice «" + _celdaTexto(v) + "»");
+}
+function _celdaCategoria(v){
+  var t = _celdaTexto(v).toUpperCase();
+  if (LETRAS.indexOf(t) === -1) throw new Error("va una letra de la A a la K, y dice «" + _celdaTexto(v) + "»");
+  return t;
+}
+function _celdaProvincia(v){
+  var t = normHeader(v);
+  if (["caba","capitalfederal","ciudaddebuenosaires"].indexOf(t) !== -1) return PROVINCIAS[0];
+  var p = PROVINCIAS.filter(function(x){ return normHeader(x) === t; })[0];
+  if (!p) throw new Error("no reconozco la provincia «" + _celdaTexto(v) + "»");
+  return p;
+}
+/* Ojo con «50.000» escrito como texto: numAR lo toma por cincuenta, porque un
+   punto solo puede ser el decimal inglés. En un honorario son cincuenta mil. */
+function _celdaImporte(v){
+  if (typeof v === "number" && v >= 0) return v;
+  var t = _celdaTexto(v).replace(/[\s$]/g, "");
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  if (!/^\d[\d.,]*$/.test(t)) throw new Error("no es un importe: «" + _celdaTexto(v) + "»");
+  return numAR(t);
+}
+function _celdaModalidad(v){
+  var t = normHeader(v);
+  if (/vencido/.test(t)) return "vencido";
+  if (/curso/.test(t)) return "curso";
+  throw new Error("va mes en curso o mes vencido, y dice «" + _celdaTexto(v) + "»");
+}
+/* El mes se guarda «AAAA-MM». Si Excel lo convirtió en fecha llega como número
+   de serie: se traduce sin pasar por Date, que según el huso puede correrlo. */
+function _celdaMes(v){
+  var a, m, r, t = _celdaTexto(v);
+  if (typeof v === "number"){
+    r = XLSX.SSF.parse_date_code(v);
+    if (r){ a = r.y; m = r.m; }
+  } else if ((r = t.match(/^(\d{4})[\/\-](\d{1,2})([\/\-]\d{1,2})?$/))){ a = +r[1]; m = +r[2]; }
+  else if ((r = t.match(/^(?:\d{1,2}[\/\-])?(\d{1,2})[\/\-](\d{4})$/))){ a = +r[2]; m = +r[1]; }
+  if (!a || a < 2000 || a > 2100 || m < 1 || m > 12) throw new Error("va el mes como 2026-12, y dice «" + t + "»");
+  return a + "-" + String(m).padStart(2, "0");
+}
+
+/* `ruta` es el lugar en la ficha. `titulos` ya vienen normalizados con
+   normHeader; el primero es el de la planilla modelo. */
+var COLUMNAS_IMP = [
+  { ruta:"razonSocial",          nombre:"Razón social",        leer:_celdaTexto,     titulos:["razonsocial","razonsocialnombre","nombre","cliente"] },
+  { ruta:"cuit",                 nombre:"CUIT",                leer:_celdaTexto,     titulos:["cuit"] },
+  { ruta:"nombreFantasia",       nombre:"Nombre de fantasía",  leer:_celdaTexto,     titulos:["nombredefantasia","fantasia"] },
+  { ruta:"email",                nombre:"Correo",              leer:_celdaMail,      titulos:["correoelectronico","correo","email","mail"] },
+  { ruta:"email2",               nombre:"Segundo correo",      leer:_celdaMail,      titulos:["segundocorreo","segundocorreoelectronico","email2"] },
+  { ruta:"telefono",             nombre:"Teléfono",            leer:_celdaTexto,     titulos:["telefono","celular"] },
+  { ruta:"actividad",            nombre:"Actividad",           leer:_celdaActividad, titulos:["actividad"] },
+  { ruta:"categoriaActual",      nombre:"Categoría",           leer:_celdaCategoria, titulos:["categoria","categoriaactual"] },
+  { ruta:"codigoNAES",           nombre:"Código de actividad", leer:_celdaTexto,     titulos:["codigodeactividad"] },
+  { ruta:"actividadIIBB",        nombre:"Descripción de la actividad", leer:_celdaTexto, titulos:["descripciondelaactividad"] },
+  { ruta:"nroIIBB",              nombre:"Nº de Ingresos Brutos", leer:_celdaTexto,   titulos:["ndeingresosbrutos","ingresosbrutos","numerodeingresosbrutos"] },
+  { ruta:"domicilio/calle",      nombre:"Calle y número",      leer:_celdaTexto,     titulos:["calleynumero","domicilio","calle"] },
+  { ruta:"domicilio/piso",       nombre:"Piso / depto",        leer:_celdaTexto,     titulos:["pisodepto","piso"] },
+  { ruta:"domicilio/localidad",  nombre:"Localidad",           leer:_celdaTexto,     titulos:["localidad"] },
+  { ruta:"domicilio/provincia",  nombre:"Provincia",           leer:_celdaProvincia, titulos:["provincia"] },
+  { ruta:"domicilio/cp",         nombre:"Código postal",       leer:function(v){ return _celdaTexto(v).toUpperCase(); }, titulos:["codigopostal","cp"] },
+  { ruta:"obraSocial",           nombre:"Obra social",         leer:_celdaTexto,     titulos:["obrasocial"] },
+  { ruta:"impuestos/arca",       nombre:"Liquida ARCA",        leer:_celdaSiNo,      titulos:["liquidaarca","arca"] },
+  { ruta:"impuestos/arba",       nombre:"Liquida ARBA",        leer:_celdaSiNo,      titulos:["liquidaarba","arba"] },
+  { ruta:"impuestos/agip",       nombre:"Liquida AGIP",        leer:_celdaSiNo,      titulos:["liquidaagip","agip"] },
+  { ruta:"impuestos/municipal",  nombre:"Tasa municipal",      leer:_celdaSiNo,      titulos:["tasamunicipal","municipal"] },
+  { ruta:"municipio",            nombre:"Municipio",           leer:_celdaTexto,     titulos:["municipio"] },
+  { ruta:"iibb/arba/unificado",  nombre:"ARBA unificado",      leer:_celdaSiNo,      titulos:["arbaunificado"] },
+  { ruta:"iibb/arba/exento",     nombre:"ARBA exento",         leer:_celdaSiNo,      titulos:["arbaexento"] },
+  { ruta:"iibb/agip/simplificado", nombre:"AGIP simplificado", leer:_celdaSiNo,      titulos:["agipsimplificado"] },
+  { ruta:"iibb/agip/exento",     nombre:"AGIP exento",         leer:_celdaSiNo,      titulos:["agipexento"] },
+  { ruta:"honorarioMensual",     nombre:"Honorario mensual",   leer:_celdaImporte,   titulos:["honorariomensual","honorario"] },
+  { ruta:"honorarioModalidad",   nombre:"Cobra a",             leer:_celdaModalidad, titulos:["cobraa"] },
+  { ruta:"honorarioDesde",       nombre:"Cobra desde",         leer:_celdaMes,       titulos:["cobradesde"] },
+  { ruta:"activo",               nombre:"Cliente activo",      leer:_celdaSiNo,      titulos:["clienteactivo","activo"] },
+  { ruta:"_socio",               nombre:"Socio a cargo",       leer:_celdaTexto,     titulos:["socioacargo","socio","socios"] }
+];
+/* Las que calcula la planilla sola: ni se leen ni se avisa que están de más. */
+var COLUMNAS_IMP_DE_LA_PLANILLA = ["revision","cuitsinguiones"];
+
+function _leerRuta(obj, ruta){
+  return ruta.split("/").reduce(function(o, k){ return (o === null || o === undefined) ? undefined : o[k]; }, obj);
+}
+function _ponerRuta(obj, ruta, valor){
+  var ks = ruta.split("/"), ult = ks.pop();
+  ks.forEach(function(k){ obj = obj[k] = obj[k] || {}; });
+  if (valor === null) delete obj[ult]; else obj[ult] = valor;
+}
+
+/* Devuelve { filas:[{ fila, celdas:{ruta:valor crudo} }], desconocidas:[...] }.
+   La hoja «Ejemplo» de la planilla modelo tiene los mismos títulos, así que
+   primero se busca «Clientes» por el nombre. */
+function filasDeLaPlanilla(libro){
+  var hojas = libro.SheetNames.slice().sort(function(a, b){
+    return (normHeader(b) === "clientes") - (normHeader(a) === "clientes");
+  }).filter(function(n){ return normHeader(n) !== "ejemplo"; });
+
+  for (var h = 0; h < hojas.length; h++){
+    var hoja = libro.Sheets[hojas[h]];
+    if (!hoja || !hoja["!ref"]) continue;
+    var filas = XLSX.utils.sheet_to_json(hoja, { header:1, raw:true, defval:"", blankrows:true });
+    var primera = XLSX.utils.decode_range(hoja["!ref"]).s.r;
+
+    for (var i = 0; i < Math.min(filas.length, 15); i++){
+      var titulos = filas[i].map(normHeader), columnas = {}, desconocidas = [];
+      titulos.forEach(function(t, j){
+        var col = COLUMNAS_IMP.filter(function(c){ return c.titulos.indexOf(t) !== -1; })[0];
+        if (col && columnas[col.ruta] === undefined) columnas[col.ruta] = j;
+        else if (t && COLUMNAS_IMP_DE_LA_PLANILLA.indexOf(t) === -1) desconocidas.push(_celdaTexto(filas[i][j]));
+      });
+      if (columnas.razonSocial === undefined || columnas.cuit === undefined) continue;
+
+      var out = [];
+      filas.slice(i + 1).forEach(function(f, k){
+        var celdas = {}, hay = false;
+        Object.keys(columnas).forEach(function(ruta){
+          var v = f[columnas[ruta]];
+          if (v === undefined || v === null || String(v).trim() === "") return;
+          celdas[ruta] = v; hay = true;
+        });
+        if (hay) out.push({ fila: primera + i + k + 2, celdas: celdas });
+      });
+      return { filas: out, desconocidas: desconocidas };
+    }
+  }
+  throw new Error("no encontré una hoja con las columnas Razón social y CUIT");
+}
+
+/* De «Ana / Luis» a los ids. Primero se prueba el texto entero, por si algún
+   socio tiene una barra o una coma en el nombre. */
+function _sociosPorNombre(texto){
+  function buscar(n){
+    return sociosOrdenados(true).filter(function(sid){ return normHeader(ESTADO.socios[sid].nombre) === normHeader(n); });
+  }
+  var entero = buscar(texto);
+  if (entero.length === 1) return entero;
+  return String(texto).split(/[\/,;]/).filter(function(n){ return n.trim(); }).map(function(n){
+    var r = buscar(n);
+    if (r.length !== 1){
+      throw new Error((r.length ? "hay más de un socio activo que se llama «" : "no hay un socio activo que se llame «") + n.trim() + "»");
+    }
+    return r[0];
+  }).filter(function(id, i, a){ return a.indexOf(id) === i; });
+}
+
+function _valorEnPalabras(ruta, v){
+  if (v === true) return "SI";
+  if (v === false) return "NO";
+  if (v === undefined || v === null || v === "") return "";
+  if (ruta === "honorarioMensual") return pesos(v);
+  if (ruta === "honorarioModalidad") return v === "vencido" ? "mes vencido" : "mes en curso";
+  return String(v);
+}
+
+function analizarPlanilla(filas){
+  var enSistema = {}, enPlanilla = {};
+  Object.keys(ESTADO.clientes).forEach(function(id){
+    var k = String(ESTADO.clientes[id].cuit || "").replace(/\D/g, "");
+    (enSistema[k] = enSistema[k] || []).push(id);
+  });
+  filas.forEach(function(f){
+    var k = String(f.celdas.cuit === undefined ? "" : f.celdas.cuit).replace(/\D/g, "");
+    if (k) (enPlanilla[k] = enPlanilla[k] || []).push(f.fila);
+  });
+
+  return filas.map(function(f){
+    var r = { fila:f.fila, estado:"nuevo", errores:[], avisos:[], datos:{}, socios:[], cambios:[], clienteId:null };
+    COLUMNAS_IMP.forEach(function(c){
+      if (f.celdas[c.ruta] === undefined) return;
+      try { r.datos[c.ruta] = c.leer(f.celdas[c.ruta]); }
+      catch (e){ r.errores.push(c.nombre + ": " + e.message); }
+    });
+    var d = r.datos, cuit = String(d.cuit || "").replace(/\D/g, "");
+    r.nombre = d.razonSocial || "";
+    r.cuit   = cuit || d.cuit || "";
+    d.cuit   = cuit;
+
+    if (!d.razonSocial) r.errores.unshift("Falta la razón social");
+    if (!r.cuit) r.errores.unshift("Falta el CUIT");
+    else if (cuit.length !== 11) r.errores.unshift("El CUIT no tiene 11 números");
+    else if (!cuitValido(cuit)) r.errores.unshift("El CUIT está mal escrito: no da el dígito verificador");
+    /* Repetido en la planilla quedan afuera TODAS las filas: el sistema no
+       tiene cómo saber cuál de las dos es la buena. */
+    if (cuit && enPlanilla[cuit].length > 1) r.errores.push("CUIT repetido en la planilla: filas " + enPlanilla[cuit].join(", "));
+
+    if (d._socio){
+      if (!esAdminRol()) r.avisos.push("El socio no se asigna: sólo puede hacerlo un admin");
+      else {
+        try { r.socios = _sociosPorNombre(d._socio); }
+        catch (e){ r.errores.push("Socio a cargo: " + e.message); }
+      }
+    }
+    delete d._socio;
+
+    var ids = enSistema[cuit] || [];
+    if (cuit.length === 11 && ids.length > 1) r.errores.push("En el sistema hay " + ids.length + " fichas con este CUIT: hay que resolverlo ahí");
+    if (r.errores.length){ r.estado = "error"; return r; }
+
+    if (ids.length){
+      r.estado = "existe"; r.clienteId = ids[0];
+      _compararConLaFicha(r);
+      return r;
+    }
+    if (d["impuestos/arca"] !== false && !d.categoriaActual) r.avisos.push("Sin categoría");
+    if (d["impuestos/municipal"] && !d.municipio) r.avisos.push("Sin municipio");
+    if (!d.email) r.avisos.push("Sin correo");
+    return r;
+  });
+}
+
+/* Qué cambiaría en un cliente que ya está. `vacio` dice si en la ficha no
+   había nada: es lo único que toca «Completar lo que falta». */
+function _compararConLaFicha(r){
+  var c = ESTADO.clientes[r.clienteId];
+  COLUMNAS_IMP.forEach(function(col){
+    var nuevo = r.datos[col.ruta], antes = _leerRuta(c, col.ruta);
+    if (nuevo === undefined || col.ruta === "cuit") return;
+    if (col.ruta === "activo") antes = antes !== false;
+    if (String(antes === undefined || antes === null ? "" : antes) === String(nuevo)) return;
+    /* Con aumentos cargados manda el historial, no este campo: pisarlo acá
+       mostraría un importe en la ficha y cobraría otro. */
+    if (/^honorario(Mensual|Desde)$/.test(col.ruta) && c.honorarioHistorial){
+      r.avisos.push(col.nombre + " no se toca: tiene aumentos cargados, se cambia desde Honorarios");
+      return;
+    }
+    var vacio = antes === undefined || antes === null || antes === "" ||
+      /* Sin honorario, «mes en curso» es el valor de fábrica y no algo que
+         alguien haya elegido. */
+      (/^honorario(Mensual|Modalidad)$/.test(col.ruta) && !c.honorarioMensual);
+    r.cambios.push({ ruta:col.ruta, nombre:col.nombre, vacio:vacio, nuevo:nuevo,
+                     antes:_valorEnPalabras(col.ruta, antes), despues:_valorEnPalabras(col.ruta, nuevo) });
+  });
+
+  /* El socio define cómo se reparte lo cobrado: si el cliente ya tiene uno,
+     desde acá no se cambia nunca, ni siquiera reemplazando. */
+  if (r.socios.length){
+    var tiene = Object.keys(ESTADO.socios).filter(function(sid){ return asignacionSocio(sid, r.clienteId); });
+    if (!tiene.length){
+      r.cambios.push({ ruta:"_socio", nombre:"Socio a cargo", vacio:true, antes:"", despues:_nombresDeSocios(r.socios) });
+    } else if (tiene.slice().sort().join() !== r.socios.slice().sort().join()){
+      r.avisos.push("El socio no se cambia desde acá: hoy lo atiende " + _nombresDeSocios(tiene));
+    }
+  }
+}
+function _nombresDeSocios(ids){ return ids.map(function(s){ return ESTADO.socios[s].nombre || ""; }).join(" y "); }
+
+/* modo: "" no se toca · "completar" sólo lo vacío · "pisar" todo lo distinto */
+function _cambiosSegunModo(r, modo){
+  if (!modo) return [];
+  return r.cambios.filter(function(x){ return modo === "pisar" || x.vacio; });
+}
+
+/* La ficha nueva sale con la misma forma que la de guardarFormCliente. */
+function _fichaNueva(d){
+  var ahora = new Date().toISOString();
+  var c = {
+    nombreFantasia:"", nroIIBB:"", email:"", email2:"", telefono:"", obraSocial:"", municipio:"",
+    honorarioMensual:0, honorarioModalidad:"curso", honorarioDesde:"", honorarioMedio:MEDIOS_PAGO[0].clave, honorarioCuenta:"",
+    actividad:"servicios", actividadIIBB:"", codigoNAES:"",
+    soloImpuestoIntegrado:false, bienesPersonales:false,
+    impuestos:{ arca:true, arba:false, agip:false, municipal:false },
+    iibb:{}, estadoDelegacion:"pendiente", activo:true, alta:ahora, modificado:ahora
+  };
+  ["arba","agip","municipal"].forEach(function(k){
+    c.iibb[k] = { exento:false, simplificado:false, unificado:false, motivoExencion:"" };
+  });
+  Object.keys(d).forEach(function(ruta){ _ponerRuta(c, ruta, d[ruta]); });
+  if (c.codigoNAES || c.actividadIIBB) c.actividades = [{ codigo:c.codigoNAES, descripcion:c.actividadIIBB }];
+  return c;
+}
+
+/* Arma la escritura entera: { "clientes/…": valor, "socios/…": valor } */
+function armarImportacion(analisis, modos){
+  var upd = {};
+  function asignar(r, id){
+    r.socios.forEach(function(sid){ upd["socios/" + sid + "/clientes/" + id] = { asignado:true }; });
+  }
+  analisis.forEach(function(r){
+    if (r.estado === "nuevo"){
+      var id = ref("clientes").push().key;
+      upd["clientes/" + id] = _fichaNueva(r.datos);
+      asignar(r, id);
+      return;
+    }
+    var cambios = r.estado === "existe" ? _cambiosSegunModo(r, modos[r.clienteId]) : [];
+    if (!cambios.length) return;
+    var base = "clientes/" + r.clienteId + "/", c = ESTADO.clientes[r.clienteId], act = null;
+    cambios.forEach(function(x){
+      if (x.ruta === "_socio"){ asignar(r, r.clienteId); return; }
+      upd[base + x.ruta] = x.nuevo;
+      /* El código y la descripción viven también en la lista de actividades. */
+      if (x.ruta === "codigoNAES" || x.ruta === "actividadIIBB"){
+        act = act || Object.assign({ codigo:"", descripcion:"" }, actividadesDe(c)[0]);
+        act[x.ruta === "codigoNAES" ? "codigo" : "descripcion"] = x.nuevo;
+      }
+    });
+    if (act) upd[base + "actividades"] = [act].concat(actividadesSecundarias(c));
+    upd[base + "modificado"] = new Date().toISOString();
+  });
+  return upd;
+}
+
+/* ---------- LA PANTALLA ---------- */
+var _impCli = null;   /* { archivo, filas, desconocidas, analisis, modos } */
+
+function abrirImportarClientes(){
+  if (!puedeEscribir()) return;
+  _impCli = null;
+  abrirModal("Importar clientes",
+    '<div id="impCliCaja"><div class="dropzone" id="impCliZona"><div class="ico">📥</div>' +
+      "<div><b>Arrastrá la planilla acá</b> o hacé clic para elegirla</div>" +
+      '<div style="font-size:12px;margin-top:6px">Un Excel con un cliente por fila. Razón social y CUIT son obligatorios.</div></div>' +
+      '<input type="file" id="impCliArchivo" accept=".xlsx,.xlsm,.xls" style="display:none">' +
+      '<div class="ayuda" style="margin-top:12px">Primero ves qué va a entrar y qué no. No se guarda nada hasta que lo confirmes.</div></div>',
+    [{ texto:"Cancelar", clase:"gris", accion:cerrarModalPedido }], "ancho");
+
+  var z = $("impCliZona"), a = $("impCliArchivo");
+  z.onclick = function(){ a.click(); };
+  z.ondragover = function(e){ e.preventDefault(); z.classList.add("encima"); };
+  z.ondragleave = function(){ z.classList.remove("encima"); };
+  z.ondrop = function(e){
+    e.preventDefault(); z.classList.remove("encima");
+    if (e.dataTransfer.files[0]) leerPlanillaClientes(e.dataTransfer.files[0]);
+  };
+  a.onchange = function(){ if (a.files[0]) leerPlanillaClientes(a.files[0]); a.value = ""; };
+}
+
+/* Lo que está en memoria es de cuando se abrió el sistema. Si mientras tanto
+   otra persona cargó un cliente, comparar contra eso lo duplicaría. */
+function _refrescarClientes(){
+  return Promise.all([
+    ref("clientes").once("value"),
+    ref("socios").once("value").catch(function(){ return null; })
+  ]).then(function(s){
+    ESTADO.clientes = s[0].val() || {};
+    if (s[1]) ESTADO.socios = s[1].val() || {};
+  });
+}
+
+function leerPlanillaClientes(file){
+  if (!esExcel(file)){ toast("Tiene que ser un Excel (.xlsx o .xls)", "error"); return; }
+  if (typeof XLSX === "undefined"){ toast("No se pudo cargar el lector de Excel. Revisá la conexión.", "error"); return; }
+  var leido;
+  file.arrayBuffer().then(function(buf){
+    try { leido = filasDeLaPlanilla(XLSX.read(new Uint8Array(buf), { type:"array" })); }
+    catch (e){ throw new Error("No pude leer la planilla: " + e.message); }
+    if (!leido.filas.length) throw new Error("La planilla no tiene ningún cliente cargado");
+    return _refrescarClientes().catch(function(e){ throw new Error(explicarError(e)); });
+  }).then(function(){
+    if (!$("impCliCaja")) return;
+    _impCli = { archivo:file.name, filas:leido.filas, desconocidas:leido.desconocidas, modos:{} };
+    _impCli.analisis = analizarPlanilla(_impCli.filas);
+    pintarImportacion();
+  }).catch(function(e){ toast(e.message, "error"); });
+}
+
+function _impModo(clienteId, modo){
+  if (clienteId) _impCli.modos[clienteId] = modo;
+  else _impCli.analisis.forEach(function(r){ if (r.estado === "existe") _impCli.modos[r.clienteId] = modo; });
+  pintarImportacion();
+}
+
+function _opcionesModo(sel){
+  return [["", "Dejar como está"], ["completar", "Completar lo que falta"], ["pisar", "Reemplazar con la planilla"]].map(function(o){
+    return '<option value="' + o[0] + '"' + (sel === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+  }).join("");
+}
+
+function _detalleImportacion(r){
+  var chico = '<div style="color:var(--gris);font-size:12.5px;margin-top:4px">';
+  var avisos = r.avisos.map(function(a){ return chico + esc(a) + "</div>"; }).join("");
+  if (r.estado === "error"){
+    return '<span class="badge b-rojo">Queda afuera</span>' +
+      r.errores.map(function(e){ return '<div style="font-size:13px;margin-top:4px">' + esc(e) + "</div>"; }).join("");
+  }
+  if (r.estado === "nuevo"){
+    return '<span class="badge b-verde">Entra</span>' +
+      (r.socios.length ? chico + "Socio a cargo: " + esc(_nombresDeSocios(r.socios)) + "</div>" : "") + avisos;
+  }
+  if (!r.cambios.length) return '<span class="badge b-gris">Ya está</span>' + chico + "Sin nada nuevo para guardar</div>" + avisos;
+
+  var modo = _impCli.modos[r.clienteId] || "", va = _cambiosSegunModo(r, modo);
+  return '<span class="badge b-azul">Ya está</span> ' +
+    '<select style="width:auto;margin-top:6px" onchange="_impModo(\'' + r.clienteId + '\', this.value)">' + _opcionesModo(modo) + "</select>" +
+    r.cambios.map(function(x){
+      return '<div style="font-size:12.5px;margin-top:4px;color:var(' + (va.indexOf(x) === -1 ? "--gris2" : "--texto") + ')">' +
+        esc(x.nombre) + ": " + (x.antes ? "<s>" + esc(x.antes) + "</s>" : "vacío") + " → <b>" + esc(x.despues) + "</b></div>";
+    }).join("") + avisos;
+}
+
+function _cuentaImportacion(){
+  var n = { nuevo:0, existe:0, error:0, cambia:0 };
+  _impCli.analisis.forEach(function(r){
+    n[r.estado]++;
+    if (r.estado === "existe" && _cambiosSegunModo(r, _impCli.modos[r.clienteId]).length) n.cambia++;
+  });
+  return n;
+}
+function _cuantos(n, uno, varios){ return n + " " + (n === 1 ? uno : varios); }
+
+/* Primero lo que hay que mirar: los errores, después los que ya están. */
+function _tablaImportacion(lista){
+  var orden = { error:0, existe:1, nuevo:2 };
+  return '<div class="tabla-wrap"><table><thead><tr><th>Fila</th><th>Cliente</th><th>CUIT</th><th>Qué va a pasar</th></tr></thead><tbody>' +
+    lista.slice().sort(function(a, b){ return orden[a.estado] - orden[b.estado] || a.fila - b.fila; }).map(function(r){
+      return "<tr><td>" + r.fila + "</td><td><b>" + esc(r.nombre || "—") + '</b></td><td class="mono">' + esc(formatCuit(r.cuit) || "—") +
+        "</td><td><div>" + _detalleImportacion(r) + "</div></td></tr>";
+    }).join("") + "</tbody></table></div>";
+}
+
+function pintarImportacion(){
+  var n = _cuentaImportacion();
+  $("impCliCaja").innerHTML =
+    '<div class="aviso ' + (n.error ? "warn" : "info") + '"><span>📋</span><div><b>' + esc(_impCli.archivo) + "</b>: " +
+      _cuantos(n.nuevo, "cliente nuevo", "clientes nuevos") + ", " +
+      _cuantos(n.existe, "que ya está cargado", "que ya están cargados") + " y " +
+      _cuantos(n.error, "que queda afuera", "que quedan afuera") + ". Todavía no se guardó nada.</div></div>" +
+    (_impCli.desconocidas.length
+      ? '<div class="ayuda" style="margin-top:10px">Columnas que no reconozco y no se importan: ' + esc(_impCli.desconocidas.join(", ")) + ".</div>" : "") +
+    (n.existe > 1
+      ? '<div class="ayuda" style="margin:12px 0">Con todos los que ya están cargados: <select id="impCliTodos" style="width:auto" onchange="_impModo(\'\', this.value)">' +
+        '<option value="" disabled selected>Elegir…</option>' + _opcionesModo(null) + "</select></div>" : "") +
+    '<div style="margin-top:12px">' + _tablaImportacion(_impCli.analisis) + "</div>";
+
+  var pie = [{ texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
+             { texto:"Elegir otra planilla", clase:"sec", accion:abrirImportarClientes }];
+  var hace = [];
+  if (n.nuevo)  hace.push("Cargar " + _cuantos(n.nuevo, "nuevo", "nuevos"));
+  if (n.cambia) hace.push((hace.length ? "actualizar " : "Actualizar ") + n.cambia);
+  if (hace.length) pie.push({ texto:hace.join(" y "), accion:guardarImportacionClientes });
+  _pintarPieModal(_modalBotones = pie);
+}
+
+function guardarImportacionClientes(){
+  var visto = JSON.stringify(_impCli.analisis), upd = null, n = null;
+  _pintarPieModal([]);
+  $("modalPie").textContent = "Guardando…";
+
+  _refrescarClientes().then(function(){
+    _impCli.analisis = analizarPlanilla(_impCli.filas);
+    /* Lo que se guarda tiene que ser lo que se mostró. */
+    if (JSON.stringify(_impCli.analisis) !== visto){
+      if ($("impCliCaja")) pintarImportacion();
+      toast("Alguien cambió clientes mientras revisabas. Mirá de nuevo antes de guardar.", "error");
+      return;
+    }
+    n = _cuentaImportacion();
+    upd = armarImportacion(_impCli.analisis, _impCli.modos);
+    return ref("").update(upd).then(function(){
+      Object.keys(upd).forEach(function(ruta){ _ponerRuta(ESTADO, ruta, upd[ruta]); });
+      renderClientes(); renderHome();
+      llenarSelectClientes($("impCliente"), false);
+      llenarSelectClientes($("verCompCliente"), true);
+      toast("Planilla importada", "ok");
+      if ($("impCliCaja")) pintarResultadoImportacion(n);
+    });
+  }).catch(function(e){
+    toast(explicarError(e), "error");
+    if ($("impCliCaja") && !upd) pintarImportacion();
+    else if ($("impCliCaja")) _pintarPieModal(_modalBotones);
+  });
+}
+
+function pintarResultadoImportacion(n){
+  var afuera = _impCli.analisis.filter(function(r){ return r.estado === "error"; });
+  $("impCliCaja").innerHTML =
+    '<div class="aviso ok"><span>✓</span><div>' +
+      _cuantos(n.nuevo, "cliente nuevo", "clientes nuevos") + ", " +
+      _cuantos(n.cambia, "actualizado", "actualizados") + " y " +
+      _cuantos(n.existe - n.cambia, "que ya estaba quedó igual", "que ya estaban quedaron iguales") + ".</div></div>" +
+    (afuera.length
+      ? '<div class="seccion-tit">' + _cuantos(afuera.length, "fila quedó afuera", "filas quedaron afuera") + "</div>" + _tablaImportacion(afuera) +
+        '<div class="ayuda" style="margin-top:10px">Corregilas y volvé a importar la misma planilla: los que ya entraron no se duplican.</div>' : "");
+  _pintarPieModal(_modalBotones = [{ texto:"Listo", accion:cerrarModal }]);
+  marcarModalLimpio();
+}
+$("btnImportarClientes").onclick = abrirImportarClientes;
+
 /* ---------- 13. COMPROBANTES: IMPORTADOR CSV DE "MIS COMPROBANTES" ---------- */
 
 /* Normaliza un encabezado: minúsculas, sin acentos, sin puntuación. */
@@ -13473,7 +13988,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v93";
+var VERSION_APP = "v94";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------

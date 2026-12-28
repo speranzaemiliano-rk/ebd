@@ -217,6 +217,34 @@ actividades cargadas, la de la constancia **se suma** en vez de reemplazarlas
 —puede ser otra de las que desarrolla, y borrar lo cargado sería peor que tener
 una de más—.
 
+## Importar clientes desde una planilla
+
+En **Clientes → 📥 Importar planilla** se sube un Excel con un cliente por fila.
+Lo ve solo quien puede editar.
+
+Primero muestra una **vista previa** y no guarda nada hasta que se confirma:
+
+- **Entra**: cliente nuevo. Si falta el correo o la categoría, avisa pero entra.
+- **Ya está**: el CUIT ya tiene ficha. Por defecto **no se toca**. Por cliente, o
+  para todos juntos, se puede elegir *Completar lo que falta* o *Reemplazar con
+  la planilla*, y se ve campo por campo qué cambia. Una celda vacía nunca borra.
+- **Queda afuera**, con el motivo: falta la razón social, CUIT inválido, CUIT
+  repetido en la planilla, o un dato que no se entiende.
+
+Las columnas se reconocen por el **título**, no por el lugar, así que se pueden
+mover o sacar; obligatorias son solo Razón social y CUIT. Las que no reconoce las
+nombra y no las importa. Las claves fiscales no se importan: van en la bóveda.
+
+**El socio a cargo** es una columna más, con el nombre como figura en Socios (si
+son varios, separados con una barra). Lo puede asignar solo un admin, porque
+define el reparto de lo cobrado, y si el cliente ya tiene socio no se cambia desde
+acá. El **honorario** de un cliente con aumentos cargados tampoco: manda el
+historial, y se cambia desde Honorarios.
+
+Todo se guarda en una sola escritura: entran todos o ninguno. Justo antes se
+vuelve a leer la base, y si otra persona cambió algo, muestra la vista previa de
+nuevo en vez de guardar.
+
 ## El sitio de cada municipio
 
 ARCA, ARBA y AGIP se pagan siempre en la misma web y el sistema ya las sabe.
