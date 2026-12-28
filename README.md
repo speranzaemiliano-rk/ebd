@@ -812,6 +812,22 @@ Y si aun así el modelo lo rechaza, **se reintenta una vez sin eso**: lento es
 mejor que roto. Se puede forzar o apagar con la variable `GEMINI_THINKING` en
 Railway (un nivel, o `off`).
 
+### Sin saldo no es lo mismo que saturada
+
+El cartel «La IA está saturada» salía también cuando lo que faltaba era
+**saldo**, y mandaba a esperar algo que no se iba a arreglar solo. Ahora se mira
+el código que devuelve Google:
+
+| Código | Qué pasó | Qué hace el sistema |
+|---|---|---|
+| 402 | Se acabó el crédito prepago | No reintenta. Dice que hay que cargar saldo y dónde: <https://aistudio.google.com/billing> |
+| 429 | Demasiadas consultas por minuto o por día | Reintenta dos veces y dice que es el límite |
+| 503 | Google está saturado | Reintenta dos veces, la última con `gemini-3.5-flash-lite` |
+
+Vale para todo lo que usa la IA, porque el mensaje se arma en
+`preguntarAGemini`. Si `GEMINI_MODEL` está fijada en Railway, el modelo de
+repuesto no se usa: manda la variable.
+
 ### Medir en vez de suponer
 
 «Está lento» no se arregla si no se sabe **dónde** se va el tiempo, y son dos
