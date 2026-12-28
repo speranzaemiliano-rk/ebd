@@ -2604,7 +2604,26 @@ function escalaVigenteA(fechaISO){
   for (var i = 0; i < claves.length; i++){
     if (ESTADO.escalas[claves[i]].vigencia <= fechaISO) elegida = ESTADO.escalas[claves[i]];
   }
-  return elegida || ESTADO.escalas[claves[claves.length-1]] || ESCALA_SEMILLA;
+  /* Si la fecha es anterior a todas las cargadas, la más cercana es la primera. */
+  return elegida || ESTADO.escalas[claves[0]] || ESCALA_SEMILLA;
+}
+
+/* Escala con la que se compara una recategorización. No es la vigente al cierre
+   del semestre sino la que ARCA publica después: la de enero se hace con los
+   topes que rigen desde el 1/2 y la de julio con los del 1/8 (Decreto 1/2010,
+   artículo sin número a continuación del 79, texto según Decreto 661/2024).
+   `pendiente` avisa que esa escala todavía no está cargada, y que entonces
+   se está comparando con otra. */
+function escalaDelCorte(corte){
+  var a = parseInt(corte.slice(0,4),10), m = parseInt(corte.slice(4),10);
+  function primeroDe(mas){
+    var mm = m + mas, aa = a;
+    if (mm > 12){ mm -= 12; aa++; }
+    return aa + "-" + String(mm).padStart(2,"0") + "-01";
+  }
+  var rige = primeroDe(2), escala = escalaVigenteA(rige);
+  return { escala: escala, rige: rige,
+           pendiente: escala.vigencia > rige || escala.vigencia < primeroDe(1) };
 }
 
 /* Cuál es el campo de cuota según la actividad del cliente.
@@ -2650,7 +2669,9 @@ function facturadoEn(clienteId, periodos){
     var reg = t[periodos[i]];
     if (reg && reg.emitido) s += reg.emitido;
   }
-  return s;
+  /* A centavos: sumando doce decimales queda un resto de millonésimas, y con la
+     facturación justo en el tope alcanzaba para saltar de categoría. */
+  return Math.round(s * 100) / 100;
 }
 
 /* Cortes de recategorización disponibles: siempre junio y diciembre. */
@@ -2669,11 +2690,7 @@ function analizar(clienteId, corte){
   var periodos = ventana12(corte);
   var ingresos = facturadoEn(clienteId, periodos);
 
-  /* La escala aplicable es la vigente al mes siguiente del corte,
-     que es cuando entra a regir la nueva categoría. */
-  var a = parseInt(corte.slice(0,4),10), m = parseInt(corte.slice(4),10) + 1;
-  if (m > 12){ m = 1; a++; }
-  var escala = escalaVigenteA(a + "-" + String(m).padStart(2,"0") + "-01");
+  var escala = escalaDelCorte(corte).escala;
 
   var r = categorizar(escala, ingresos, cli.superficie, cli.energiaKw, cli.alquileresAnuales);
   var actual = cli.categoriaActual || null;
@@ -8927,7 +8944,14 @@ function renderRecat(){
   $("recatExplica").innerHTML =
     "Se suma todo lo <b>facturado (emitido)</b> entre <b>" + periodoLargo(desde) + "</b> y <b>" + periodoLargo(hasta) + "</b>. " +
     "Con ese total se determina la categoría para la recategorización de <b>" + mesRecat + " " + anioRecat + "</b>, " +
-    "que se declara hasta el día 5 y se paga desde el mes siguiente.";
+    "que se declara hasta el 5 de " + (mesRecat === "julio" ? "agosto" : "febrero") + " y se paga desde ese mes.";
+
+  var ec = escalaDelCorte(corte), fechaEs = function(f){ return f.split("-").reverse().join("/"); };
+  $("recatExplica").innerHTML += ec.pendiente
+    ? "<br><b>⚠️ Resultado provisorio:</b> falta cargar la escala que rige desde el " + fechaEs(ec.rige) +
+      ". Se está comparando con la del " + fechaEs(ec.escala.vigencia) +
+      ". Cuando ARCA la publique, cargala en Escalas ARCA → + Nueva vigencia."
+    : "<br>Se compara con la escala vigente desde el <b>" + fechaEs(ec.escala.vigencia) + "</b>.";
 
   var ids = Object.keys(ESTADO.clientes).filter(function(id){
     var c = ESTADO.clientes[id];
@@ -10859,7 +10883,8 @@ function armarMail(clienteId, periodo){
   /* Aviso de recategorización si el corte más reciente lo pide */
   var bloqueRecat = "";
   var corte = cortesDisponibles()[0];
-  if (corte && c.impuestos && c.impuestos.arca){
+  /* Con la escala nueva sin cargar el resultado es provisorio: no se le manda al cliente. */
+  if (corte && c.impuestos && c.impuestos.arca && !escalaDelCorte(corte.valor).pendiente){
     var an = analizar(clienteId, corte.valor);
     if (an.estado === "sube"){
       bloqueRecat = "IMPORTANTE — Recategorización: según su facturación de los últimos 12 meses (" +
@@ -13524,7 +13549,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v95";
+var VERSION_APP = "v96";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
