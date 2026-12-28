@@ -567,7 +567,8 @@ Dos cosas que se arreglaron de paso:
 - un **ARBA unificado ya no suma al total del mes** aunque tenga un importe
   cargado: esa plata está adentro de la cuota de ARCA y contarla de nuevo la
   cobraba dos veces. La celda de la grilla ya decía «unificado» en vez del
-  importe, así que las dos pantallas decían números distintos;
+  importe, así que las dos pantallas decían números distintos. El **aviso de pago**
+  sigue la misma regla desde la v99: no lo suma, no lo detalla ni nombra su VEP;
 - si el mes **ya tenía** un importe cargado en ARBA, el aviso lo dice con el
   número a la vista, en vez de hacerlo desaparecer del total sin explicación.
 

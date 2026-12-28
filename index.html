@@ -9406,7 +9406,9 @@ function pintarFilasLiquidacion(){
     if (campo === "total")   return d.total;
     if (campo === "veps")    return d.veps;
     if (campo === "estado")  return ORDEN_EST[d.estado];
-    return (d.liq[campo] || {}).monto || 0;     /* una columna de impuesto */
+    /* Una columna de impuesto: se ordena por lo que muestra la celda. */
+    if (campo === "arba" && unificadoArba(d.c)) return 0;
+    return (d.liq[campo] || {}).monto || 0;
   }, ORDEN_LIQ));
 
   var cont = $("contadorLiq");
@@ -10905,9 +10907,13 @@ function armarMail(clienteId, periodo){
   var cfg = ESTADO.config.estudio || {};
   var pl = ESTADO.config.plantilla || PLANTILLA_DEFECTO;
 
+  /* ⚠️ Un ARBA unificado no va ni en el detalle, ni en el total, ni en los VEP:
+     ya está adentro de la cuota de ARCA. Es la misma regla de `totalLiq`: el
+     aviso le tiene que pedir al cliente lo mismo que dice la pantalla. */
   var lineas = [], total = 0;
   IMPUESTOS.forEach(function(i){
     if (!(c.impuestos && c.impuestos[i.clave])) return;
+    if (i.clave === "arba" && unificadoArba(c)) return;
     var d = liq[i.clave] || {};
     if (!d.monto) return;
     total += d.monto;
@@ -10919,6 +10925,7 @@ function armarMail(clienteId, periodo){
 
   var veps = [];
   IMPUESTOS.forEach(function(i){
+    if (i.clave === "arba" && unificadoArba(c)) return;
     var d = liq[i.clave] || {};
     if (d.vep) veps.push("  • " + i.corto + " — VEP Nº " + d.vep + (d.link ? "  " + d.link : ""));
   });
@@ -13864,7 +13871,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v98";
+var VERSION_APP = "v99";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
