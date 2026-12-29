@@ -530,6 +530,24 @@ atajos — **Este mes**, **Este año** y **Todo**.
 - Una vez que tocaste el rango, cambiar de cuenta o de tipo **no te devuelve al
   mes en curso**.
 
+## La Caja, unificada o por socio
+
+Arriba de la Caja se elige entre **Caja unificada**, la de siempre, y **Cajas por
+socio**. Usa los socios que ya están en la pestaña **Socios** y no guarda nada
+nuevo: es otra forma de mirar los mismos movimientos. Cada uno cae en una caja así:
+
+1. Si la **cuenta es de un socio** —su nombre está como titular—, va a su caja.
+2. Si la cuenta es **compartida**, lo que paga un cliente va al **socio que lo
+   atiende**; si son varios, a cada uno su parte.
+3. El resto queda en la **caja común**: los gastos pagados desde cuentas
+   compartidas y los clientes sin socio, o con un reparto que no suma 100%.
+
+La suma de las cajas da siempre la unificada. Cambiar el socio de un cliente o el
+titular de una cuenta **también mueve lo ya cargado**, igual que en Socios. El CSV
+baja lo que se está viendo, con la columna «Caja» adelante.
+
+La opción la ven **sólo los administradores**; el resto ve la caja de siempre.
+
 ## Editar un cobro desde la Caja
 
 Los movimientos que se generan al cobrar un mes en Honorarios aparecían en la
