@@ -890,6 +890,33 @@ avisa. De una imagen no se puede comprobar, y pide compararla.
 
 El backend lo atiende en `POST /cloudflare`. No hace falta tocar Railway.
 
+### El PDF del organismo se lee sin IA
+
+Un VEP o una boleta bajados de la página del organismo traen el texto adentro,
+así que en Liquidación —el papel del mes, los adeudados y la tanda— primero se
+leen en el navegador, **sin IA, sin clave y sin costo** (`leerTextoDePapel`): se
+busca el rótulo («Importe total a pagar», «Nro. VEP», «Período») y se toma lo que
+tiene al lado.
+
+**Ante la duda, vacío.** Con dos importes o dos vencimientos no se elige: queda en
+blanco y dice por qué. Tampoco se carga:
+
+- el **Día de Expiración** del VEP como vencimiento: es hasta cuándo sirve el
+  volante, no cuándo vence el impuesto, y esa fecha sale en el aviso al cliente;
+- un VEP de ARCA de **otro impuesto** (IVA, seguridad social) en Monotributo;
+- un archivo con **varios VEP** juntos.
+
+La IA, si hay una que ande, sólo completa lo que no apareció; no pisa lo leído ni
+decide lo dudoso. Si contesta que no tiene saldo o clave, no se le vuelve a
+preguntar hasta recargar o guardar la configuración.
+
+| Papel | De dónde sale la forma |
+|---|---|
+| VEP (ARCA, ARBA o AGIP como recaudador) | VEP publicados en anexos de normas |
+| AGIP: boleta 5223, DDJJ 5220, acuse 5221 y comprobante de VEP | Instructivo oficial de e-SICOL |
+| Credencial del monotributo y boleta de ARBA | **Sin modelo público**: se leen sólo si usan estos rótulos |
+| Fotos y escaneos | No tienen texto: necesitan una IA |
+
 ### Medir en vez de suponer
 
 «Está lento» no se arregla si no se sabe **dónde** se va el tiempo, y son dos
