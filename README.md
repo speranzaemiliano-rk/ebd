@@ -859,6 +859,37 @@ Vale para todo lo que usa la IA, porque el mensaje se arma en
 `preguntarAGemini`. Si `GEMINI_MODEL` está fijada en Railway, el modelo de
 repuesto no se usa: manda la variable.
 
+### Se puede elegir la IA, y una es gratis
+
+En **Configuración → Asistente (IA)** se elige entre **Cloudflare** (gratis) y
+**Google Gemini** (necesita saldo). Vale para todo lo que usa la IA. Las claves
+de las dos quedan guardadas, así que se puede ir y volver.
+
+Por qué Cloudflare, según su documentación: 10.000 «neuronas» gratis por día
+(pasado eso da error; en el plan gratis no cobra), y **no guarda lo que se le
+manda ni lo usa para entrenar**, que es lo que importa con papeles de clientes.
+El plan gratis de Gemini sí usa lo que se le manda.
+
+Su IA no abre PDF, así que el papel se prepara en el navegador
+(`_pedidoCloudflare`):
+
+- PDF **con texto** (un VEP, una DDJJ bajada): se manda sólo el texto. El
+  archivo no sale de la computadora.
+- **Escaneo o foto**: va como imagen, cortada en tiras para que la letra se lea.
+  Hasta 24 tiras, unas 8 páginas; con más avisa, no lee a medias.
+
+Si el papel se leyó como texto, el sistema **comprueba que el importe, el número
+y las retenciones estén escritos en el papel**; el que no figura no se carga y se
+avisa. De una imagen no se puede comprobar, y pide compararla.
+
+| Qué pasó | Qué hace el sistema |
+|---|---|
+| Se terminó el cupo del día | No reintenta. Vuelve a las 21 (medianoche UTC) |
+| La clave no sirve | No reintenta. Manda a Configuración |
+| Saturada o demasiadas consultas | Reintenta dos veces |
+
+El backend lo atiende en `POST /cloudflare`. No hace falta tocar Railway.
+
 ### Medir en vez de suponer
 
 «Está lento» no se arregla si no se sabe **dónde** se va el tiempo, y son dos

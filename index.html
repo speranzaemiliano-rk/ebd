@@ -1943,9 +1943,38 @@ tbody tr:hover{background:#FAFAFC}
 
         <div class="card">
           <h2>Asistente (IA)</h2>
-          <p class="desc">El asistente y la lectura de constancias con IA usan Gemini, de Google.
-            Lo mejor es cargar la clave en Railway como <span class="mono">GEMINI_API_KEY</span>: ahí no la ve nadie.
-            Si por lo que sea no se puede, pegala acá y el sistema se la manda al backend en cada consulta.</p>
+          <p class="desc">Con qué IA se leen los papeles y las constancias, y contesta el asistente.</p>
+          <div class="campo"><label>Qué IA usar</label>
+            <select id="cfgIaProveedor" onchange="mostrarProveedorIA()">
+              <option value="cloudflare">Cloudflare — gratis</option>
+              <option value="google">Google Gemini — con saldo cargado</option>
+            </select></div>
+
+          <div id="cfgIaCloudflare">
+          <div class="aviso info"><span>ℹ️</span><div>Es gratis hasta un tope por día. Si se llega al tope, deja de
+            leer hasta las 21 y sigue sola: en el plan gratis de Cloudflare no se cobra nada. Cloudflare no guarda lo
+            que se le manda ni lo usa para entrenar.
+            <div style="margin-top:8px"><b>Cómo se saca la clave:</b>
+              <ol style="margin:4px 0 0 18px">
+                <li>Entrá a <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a>
+                  y, en el menú, abrí <b>Workers AI</b>.</li>
+                <li>Tocá <b>Use REST API</b> y después <b>Create a Workers AI API Token</b>. Los permisos ya vienen
+                  puestos: confirmá y copiá la clave, que se muestra una sola vez.</li>
+                <li>En esa misma página copiá el <b>Account ID</b>.</li>
+                <li>Pegá los dos acá abajo, tocá <b>Guardar</b> y después <b>Probar</b>.</li>
+              </ol></div></div></div>
+          <div class="campo"><label>ID de cuenta (Account ID)</label>
+            <input type="text" id="cfgCfCuenta" autocomplete="off" placeholder="32 letras y números"></div>
+          <div class="campo"><label>Clave de Cloudflare (API Token)</label>
+            <input type="password" id="cfgCfKey" autocomplete="new-password">
+            <div class="ayuda">Queda en la base, en la misma rama protegida que las claves fiscales: sólo la leen
+              los administradores.</div></div>
+          <div class="campo"><label>Modelo</label>
+            <input type="text" id="cfgCfModelo" placeholder="@cf/google/gemma-4-26b-a4b-it">
+            <div class="ayuda">Dejalo vacío, salvo que Cloudflare avise que ese modelo no existe más.</div></div>
+          </div>
+
+          <div id="cfgIaGoogle">
           <div class="campo"><label>Modelo</label>
             <input type="text" id="cfgGeminiModelo" placeholder="gemini-3.6-flash">
             <div class="ayuda">Vacío usa el que viene por defecto (<span class="mono">gemini-3.6-flash</span>).
@@ -1958,11 +1987,13 @@ tbody tr:hover{background:#FAFAFC}
             <div class="ayuda">Se saca de <span class="mono">aistudio.google.com/apikey</span>.
               Guardada acá queda en la base, en la misma rama protegida que las claves fiscales:
               sólo la leen los administradores. Es menos seguro que la variable de entorno, pero es
-              la diferencia entre que la función ande o no ande.</div></div>
+              la diferencia entre que la función ande o no ande. También se puede cargar en Railway como
+              <span class="mono">GEMINI_API_KEY</span>.</div></div>
+          </div>
           <div id="cfgGeminiEstado" style="margin-bottom:12px"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn" id="btnGuardarGemini">Guardar</button>
-            <button class="btn sec" id="btnProbarGemini">Probar el asistente</button>
+            <button class="btn sec" id="btnProbarGemini">Probar</button>
           </div>
         </div>
 
@@ -2515,6 +2546,7 @@ var CAMPOS_ADMIN = ["cfgNombre","cfgCuit","cfgMail","cfgTel",
                     "escalaVigencia","escalaAlquileres",
                     "plantillaAsunto","plantillaCuerpo",
                     "cfgBackUrl","cfgBackToken","cfgGeminiKey","cfgGeminiModelo",
+                    "cfgIaProveedor","cfgCfCuenta","cfgCfKey","cfgCfModelo",
                     "alicVigencia","alicGeneral","alicMinimo","alicFuente","cfgGuiaBP"];
 
 function aplicarPermisos(){
@@ -4878,8 +4910,8 @@ function guardarFormCliente(id){
    campos vacíos sin explicación.
    ========================================================================== */
 
-/* Saca todo el texto de un PDF, página por página. */
-function textoDePdf(archivo){
+/* Abre un PDF con pdf.js. */
+function abrirPdf(archivo){
   if (typeof pdfjsLib === "undefined"){
     return Promise.reject(new Error("No se pudo cargar el lector de PDF. Probá recargar la página."));
   }
@@ -4888,7 +4920,12 @@ function textoDePdf(archivo){
 
   return archivo.arrayBuffer().then(function(buf){
     return pdfjsLib.getDocument({ data: buf }).promise;
-  }).then(function(pdf){
+  });
+}
+
+/* Saca todo el texto de un PDF, página por página. */
+function textoDePdf(archivo){
+  return abrirPdf(archivo).then(function(pdf){
     var paginas = [];
     for (var i = 1; i <= pdf.numPages; i++) paginas.push(i);
     return Promise.all(paginas.map(function(n){
@@ -7872,6 +7909,7 @@ function postAlBackend(ruta, cuerpo){
              el backend manda `modelo` únicamente en ese caso. Un 503 sin modelo
              es del propio backend (falta la clave, o Railway caído). */
           if (datos.modelo) err.codigoIA = r.status;
+          if (datos.falla !== undefined) err.fallaBackend = datos.falla;
           throw err;
         }
         return datos;
@@ -7879,8 +7917,9 @@ function postAlBackend(ruta, cuerpo){
     });
 }
 
-/* La clave de Gemini guardada en la base, para cuando la variable de entorno
-   del backend no está. Vive bajo `credenciales`, que ya tiene publicada la
+/* Qué IA se usa y sus claves: { proveedor, key, modelo } de Google y
+   { cfCuenta, cfKey, cfModelo } de Cloudflare. Sin `proveedor` es Google, que
+   es como quedó guardado antes de que se pudiera elegir. Vive bajo `credenciales`, que ya tiene publicada la
    regla más estricta del sistema —sólo administradores leen y escriben—, así
    que no hace falta tocar las reglas de Firebase para esto. */
 var _geminiConf = null;   /* null = no se leyó todavía */
@@ -7892,8 +7931,8 @@ function leerConfGemini(){
     .catch(function(){ _geminiConf = {}; return _geminiConf; });   /* sin permiso: se sigue sin ella */
 }
 
-/* Le pide algo a Gemini a través del backend. `archivo` es opcional: un File
-   del navegador (PDF o imagen). */
+function usaCloudflare(c){ return !!c && c.proveedor === "cloudflare"; }
+
 /* Por qué no contestó la IA. Son tres cosas distintas con tres arreglos
    distintos, y se separan por el código que devuelve Google, no buscando
    palabras en el mensaje:
@@ -7903,6 +7942,7 @@ function leerConfGemini(){
    - "saturada" (503): Google no da abasto. Se pasa sola.
    Cualquier otra cosa devuelve "" y se muestra el error tal cual. */
 function _fallaGemini(e){
+  if (e && e.fallaBackend !== undefined) return e.fallaBackend;   /* Cloudflare: la decide el backend */
   var c = e && e.codigoIA;
   if (c === 402) return "saldo";
   /* Google también avisó alguna vez la falta de crédito prepago con un 429. */
@@ -7919,6 +7959,16 @@ var MENSAJES_GEMINI = {
             "puede ser el límite del día.",
   saturada: "La IA de Google está saturada. No es tu archivo ni la clave: probá de nuevo en unos minutos."
 };
+/* Con Cloudflare no hay saldo: hay un cupo gratis por día (`cupo`, que vuelve a
+   medianoche UTC, las 21 de acá) o una clave que no sirve (`clave`). Ninguna de
+   las dos se arregla reintentando. */
+var MENSAJES_CLOUDFLARE = {
+  cupo:     "Se terminó la lectura gratis de hoy. Vuelve sola a las 21 y no se cobra nada.",
+  clave:    "Cloudflare no aceptó la clave. Un administrador la revisa en Configuración → Asistente (IA).",
+  limite:   "Se llegó al límite de consultas a la IA. Esperá un minuto y probá de nuevo.",
+  saturada: "La IA de Cloudflare está saturada. No es tu archivo ni la clave: probá de nuevo en unos minutos."
+};
+var SIN_REINTENTO = ["saldo", "cupo", "clave"];
 var ESPERAS_GEMINI = [3000, 8000];   /* dos reintentos, 3 s y 8 s */
 /* Con saturación de verdad, el último intento va con otro modelo: cada uno
    tiene su propia cola. (Si GEMINI_MODEL está fijada en Railway, manda ésa.) */
@@ -7931,45 +7981,58 @@ var MODELO_REPUESTO = "gemini-3.5-flash-lite";
    esas dos cosas, «la IA está lenta» no se puede arreglar. */
 var _geminiUltimo = null;
 
+/* Le pide algo a la IA a través del backend. `archivo` es opcional: un File
+   del navegador (PDF o imagen). El nombre quedó de cuando la única era Gemini;
+   hoy pregunta a la que esté elegida en Configuración. */
 function preguntarAGemini(prompt, archivo, temperatura, alReintentar){
-  var envio = { prompt: prompt };
-  if (temperatura !== undefined) envio.temperatura = temperatura;
-  var conClave = function(e){
-    return leerConfGemini().then(function(c){
-      if (c.key)    e.clave  = c.key;
-      if (c.modelo) e.modelo = c.modelo;
-      var intento = 0, conRepuesto = false;
-      var probar = function(){
-        var t0 = Date.now();
-        var pedido = conRepuesto ? Object.assign({}, e, { modelo: MODELO_REPUESTO }) : e;
-        return postAlBackend("/gemini", pedido).then(function(r){
-          _geminiUltimo = { ms: r.ms || 0, total: Date.now() - t0,
-                            modelo: r.modelo || "", pensar: r.pensar || "" };
-          return r.texto;
-        })
-          .catch(function(err){
-            var falla = _fallaGemini(err);
-            /* Si el de repuesto falla por algo suyo, lo que hay que contar es
-               lo que pasó con el modelo principal: que está saturado. */
-            if (conRepuesto && falla !== "saldo") falla = "saturada";
-            if (!falla) throw err;
-            if (falla === "saldo" || intento >= ESPERAS_GEMINI.length){
-              var final = new Error(MENSAJES_GEMINI[falla]);
-              final.fallaIA = falla;
-              final.original = err.message;   /* lo que dijo Google, textual */
-              throw final;
-            }
-            var espera = ESPERAS_GEMINI[intento++];
-            conRepuesto = falla === "saturada" && intento === ESPERAS_GEMINI.length;
-            if (alReintentar) alReintentar(intento, Math.round(espera / 1000), falla);
-            return new Promise(function(sigue){ setTimeout(sigue, espera); }).then(probar);
-          });
-      };
-      return probar();
+  return leerConfGemini().then(function(c){
+    var cf = usaCloudflare(c);
+    var armar = cf ? _pedidoCloudflare(prompt, archivo, c) : _pedidoGoogle(prompt, archivo, c);
+    return armar.then(function(pedido){
+      if (temperatura !== undefined) pedido.temperatura = temperatura;
+      return _pedirConReintentos(cf, pedido, alReintentar);
     });
-  };
+  });
+}
 
-  if (!archivo) return conClave(envio);
+function _pedirConReintentos(cf, pedido, alReintentar){
+  var mensajes = cf ? MENSAJES_CLOUDFLARE : MENSAJES_GEMINI;
+  var intento = 0, conRepuesto = false;
+  function probar(){
+    var t0 = Date.now();
+    var p = conRepuesto ? Object.assign({}, pedido, { modelo: MODELO_REPUESTO }) : pedido;
+    return postAlBackend(cf ? "/cloudflare" : "/gemini", p).then(function(r){
+      _geminiUltimo = { ms: r.ms || 0, total: Date.now() - t0,
+                        modelo: r.modelo || "", pensar: r.pensar || "" };
+      return r.texto;
+    }).catch(function(err){
+      var falla = _fallaGemini(err);
+      /* Si el de repuesto falla por algo suyo, lo que hay que contar es
+         lo que pasó con el modelo principal: que está saturado. */
+      if (conRepuesto && falla !== "saldo") falla = "saturada";
+      if (!falla) throw err;
+      if (SIN_REINTENTO.indexOf(falla) !== -1 || intento >= ESPERAS_GEMINI.length){
+        var final = new Error(mensajes[falla]);
+        final.fallaIA = falla;
+        final.quien = cf ? "Cloudflare" : "Google";
+        final.original = err.message;   /* lo que dijo el proveedor, textual */
+        throw final;
+      }
+      var espera = ESPERAS_GEMINI[intento++];
+      conRepuesto = !cf && falla === "saturada" && intento === ESPERAS_GEMINI.length;
+      if (alReintentar) alReintentar(intento, Math.round(espera / 1000), falla);
+      return new Promise(function(sigue){ setTimeout(sigue, espera); }).then(probar);
+    });
+  }
+  return probar();
+}
+
+/* Google recibe el archivo entero, sea PDF o foto. */
+function _pedidoGoogle(prompt, archivo, c){
+  var pedido = { prompt: prompt };
+  if (c.key)    pedido.clave  = c.key;
+  if (c.modelo) pedido.modelo = c.modelo;
+  if (!archivo) return Promise.resolve(pedido);
 
   return new Promise(function(resolve, reject){
     var fr = new FileReader();
@@ -7978,12 +8041,159 @@ function preguntarAGemini(prompt, archivo, temperatura, alReintentar){
          el mime y los datos por separado. */
       var s = String(e.target.result);
       var coma = s.indexOf(",");
-      envio.archivo = { mime: (archivo.type || "application/octet-stream"), datos: s.slice(coma + 1) };
-      resolve(envio);
+      pedido.archivo = { mime: (archivo.type || "application/octet-stream"), datos: s.slice(coma + 1) };
+      resolve(pedido);
     };
     fr.onerror = function(){ reject(new Error("No pude leer el archivo")); };
     fr.readAsDataURL(archivo);
-  }).then(conClave);
+  });
+}
+
+/* ---------- LO QUE SE LE MANDA A CLOUDFLARE ----------
+   Su IA no abre PDF, así que el papel se prepara acá. Un VEP o una declaración
+   jurada bajados del organismo traen el texto adentro: se manda sólo ese texto
+   y el archivo no sale del navegador. Un escaneo o una foto no tienen texto y
+   van como imagen. */
+var MAX_TEXTO_IA    = 200000;   /* caracteres; un papel del mes no llega a 10.000 */
+var MAX_IMAGENES_IA = 24;       /* lo que el modelo acepta en un pedido */
+var _textoLeido = new WeakMap();   /* File -> el texto que se le mandó a la IA */
+
+function _pedidoCloudflare(prompt, archivo, c){
+  var pedido = { prompt: prompt, cuenta: c.cfCuenta || "", clave: c.cfKey || "", modelo: c.cfModelo || "" };
+  if (!archivo) return Promise.resolve(pedido);
+
+  var esPdf = archivo.type === "application/pdf" || /\.pdf$/i.test(archivo.name || "");
+  var preparar = esPdf ? _prepararPdf(archivo) : _imagenDeArchivo(archivo).then(function(im){
+    return { texto: "", imagenes: _tirasDe(im, im.width, im.height) };
+  });
+
+  return preparar.then(function(r){
+    if (r.texto.length > MAX_TEXTO_IA){
+      throw new Error("Ese archivo es demasiado largo para leerlo de una vez. Partilo en dos.");
+    }
+    if (r.imagenes.length > MAX_IMAGENES_IA){
+      throw new Error("Es un escaneo de demasiadas páginas para leerlo de una vez. Subí sólo las que tienen los datos.");
+    }
+    if (r.imagenes.length){
+      pedido.imagenes = r.imagenes;
+      pedido.prompt += "\n\nEl documento va en las imágenes: son tiras de cada página, de arriba hacia abajo y en " +
+        "orden, y cada una repite un poco del final de la anterior.";
+    } else {
+      /* Sólo si TODO el papel fue como texto: con una parte en imagen, que una
+         cifra no esté en el texto no quiere decir nada. */
+      _textoLeido.set(archivo, r.texto);
+    }
+    if (r.texto) pedido.prompt += "\n\nTexto del documento:\n" + r.texto;
+    return pedido;
+  });
+}
+
+/* Texto de las páginas que lo tienen; imagen de las que son un dibujo. Se decide
+   página por página: hay PDF con la primera impresa y la segunda escaneada. */
+function _prepararPdf(archivo){
+  return abrirPdf(archivo).then(function(pdf){
+    var textos = [], imagenes = [], cadena = Promise.resolve();
+    function pagina(n){
+      return pdf.getPage(n).then(function(pg){
+        return pg.getTextContent().then(function(tc){
+          var t = _renglonesDePagina(tc.items);
+          if (t.replace(/\s/g, "").length >= 60){ textos.push(t); return; }
+          if (imagenes.length > MAX_IMAGENES_IA) return;   /* ya se pasó: no dibujar de más */
+          var vista = pg.getViewport({ scale: 1 });
+          vista = pg.getViewport({ scale: 1200 / vista.width });
+          var lienzo = document.createElement("canvas");
+          lienzo.width = Math.round(vista.width); lienzo.height = Math.round(vista.height);
+          return pg.render({ canvasContext: lienzo.getContext("2d"), viewport: vista }).promise.then(function(){
+            imagenes = imagenes.concat(_tirasDe(lienzo, lienzo.width, lienzo.height));
+          });
+        });
+      });
+    }
+    for (var i = 1; i <= pdf.numPages; i++) cadena = cadena.then(pagina.bind(null, i));
+    return cadena.then(function(){ return { texto: textos.join("\n\n"), imagenes: imagenes }; });
+  });
+}
+
+/* El texto de una página, renglón por renglón como se ve. pdf.js lo devuelve en
+   el orden en que se dibujó, y en un VEP o una DDJJ eso puede dejar «Total a
+   pagar» lejos de su importe. Los pedazos pegados se unen sin espacio: hay PDF
+   que parten un número en dos. */
+function _renglonesDePagina(items){
+  var renglones = [];
+  items.filter(function(it){ return String(it.str || "").trim(); }).forEach(function(it){
+    var y = it.transform[5], alto = it.height || 8;
+    var r = renglones.filter(function(x){ return Math.abs(x.y - y) < alto * 0.4; })[0];
+    if (!r){ r = { y: y, items: [] }; renglones.push(r); }
+    r.items.push(it);
+  });
+  return renglones.sort(function(a, b){ return b.y - a.y; }).map(function(r){
+    var fin = null;
+    return r.items.sort(function(a, b){ return a.transform[4] - b.transform[4]; }).map(function(it){
+      var x = it.transform[4], pegado = fin !== null && x - fin < (it.height || 8) * 0.12;
+      var antes = fin === null || pegado ? "" : " ";
+      fin = x + (it.width || 0);
+      return antes + it.str;
+    }).join("");
+  }).join("\n");
+}
+
+function _imagenDeArchivo(archivo){
+  return new Promise(function(resolve, reject){
+    var url = URL.createObjectURL(archivo), im = new Image();
+    im.onload  = function(){ URL.revokeObjectURL(url); resolve(im); };
+    im.onerror = function(){
+      URL.revokeObjectURL(url);
+      reject(new Error("El navegador no pudo abrir esa foto. Si es HEIC (de iPhone), pasala a JPG o a PDF."));
+    };
+    im.src = url;
+  });
+}
+
+/* Corta una página en tiras apaisadas. La IA achica cada imagen antes de
+   mirarla: una hoja entera quedaría con la letra ilegible, y en tiras se lee.
+   Se pisan un poco para no partir un renglón al medio. */
+function _tirasDe(fuente, ancho, alto){
+  var altoTira = Math.round(ancho * 0.55), paso = Math.round(ancho * 0.47), out = [];
+  var escala = Math.min(1, 1200 / ancho);
+  for (var y = 0; ; y += paso){
+    var h = Math.min(altoTira, alto - y);
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(ancho * escala)); c.height = Math.max(1, Math.round(h * escala));
+    var g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(fuente, 0, y, ancho, h, 0, 0, c.width, c.height);
+    out.push({ mime: "image/jpeg", datos: c.toDataURL("image/jpeg", 0.85).split(",")[1] });
+    if (y + altoTira >= alto || out.length > MAX_IMAGENES_IA) return out;
+  }
+}
+
+/* ---------- ¿LA CIFRA ESTÁ EN EL PAPEL? ----------
+   Una IA puede devolver un número que no existe, y acá el importe termina en el
+   aviso que recibe el cliente. Cuando el papel se leyó como texto se puede
+   comprobar: la cifra que no figura escrita no se carga. Con una foto no hay
+   contra qué comparar, y se dice. */
+function _comprobarCifras(d, archivo){
+  if (!d) return d;
+  if (!usaCloudflare(_geminiConf)) return d;
+  var texto = _textoLeido.get(archivo);
+  if (texto === undefined){ d.deImagen = true; return d; }
+
+  /* Como número y no como cadena, para que dé lo mismo 1.234,50 que 1234.5. */
+  var numeros = (texto.match(/\d[\d.,]*/g) || []).map(function(t){
+    t = t.replace(/[.,]+$/, "");
+    var m = t.match(/^(.*)[.,](\d{1,2})$/);
+    return m ? parseFloat(m[1].replace(/[.,]/g, "") + "." + m[2]) : parseFloat(t.replace(/[.,]/g, ""));
+  });
+  d.noFiguran = [];
+  CAMPOS_VEP.forEach(function(cv){
+    var v = d[cv.dato];
+    if (cv.dato === "vencimiento" || v === null || v === undefined || v === "") return;
+    var esta = cv.plata
+      ? numeros.some(function(n){ return Math.abs(n - parseFloat(v)) < 0.005; })
+      : texto.replace(/[\s.\-]/g, "").indexOf(String(v).replace(/[\s.\-]/g, "")) !== -1;
+    if (!esta && !(cv.plata && !parseFloat(v))){ d.noFiguran.push(cv.rotulo); d[cv.dato] = null; }
+  });
+  return d;
 }
 
 /* Gemini devuelve el JSON casi siempre envuelto en ```json … ```, y a veces con
@@ -8221,15 +8431,43 @@ $("btnGuardarBackend").onclick = function(){
   }).catch(function(e){ toast(explicarError(e), "error"); });
 };
 
+function mostrarProveedorIA(){
+  var cf = $("cfgIaProveedor").value === "cloudflare";
+  $("cfgIaCloudflare").classList.toggle("oculto", !cf);
+  $("cfgIaGoogle").classList.toggle("oculto", cf);
+}
+
+function pintarConfIA(c){
+  /* Con Google ya cargado se respeta; al que no tiene nada se le ofrece la gratis. */
+  $("cfgIaProveedor").value  = c.proveedor || (c.key ? "google" : "cloudflare");
+  $("cfgGeminiKey").value    = c.key || "";
+  $("cfgGeminiModelo").value = c.modelo || "";
+  $("cfgCfCuenta").value     = c.cfCuenta || "";
+  $("cfgCfKey").value        = c.cfKey || "";
+  $("cfgCfModelo").value     = c.cfModelo || "";
+  mostrarProveedorIA();
+}
+
+/* Lo que hay escrito en pantalla. Las claves de las dos se guardan juntas, así
+   se puede ir y volver de una IA a la otra sin pegarlas de nuevo. */
+function _confIADePantalla(){
+  function v(id){ return $(id).value.trim(); }
+  return { proveedor: v("cfgIaProveedor"), key: v("cfgGeminiKey"), modelo: v("cfgGeminiModelo"),
+           cfCuenta: v("cfgCfCuenta"), cfKey: v("cfgCfKey"), cfModelo: v("cfgCfModelo") };
+}
+
 $("btnGuardarGemini").onclick = function(){
-  var k = $("cfgGeminiKey").value.trim();
-  var m = $("cfgGeminiModelo").value.trim();
-  var datos = (k || m) ? { key: k, modelo: m, actualizado: new Date().toISOString() } : null;
+  var datos = _confIADePantalla();
+  if (usaCloudflare(datos) && !(datos.cfCuenta && datos.cfKey)){
+    toast("Faltan el ID de cuenta o la clave de Cloudflare", "error");
+    return;
+  }
+  datos.actualizado = new Date().toISOString();
   ref("credenciales/__gemini").set(datos)
     .then(function(){
-      _geminiConf = datos || {};
+      _geminiConf = datos;
       $("cfgGeminiEstado").innerHTML = '<div class="aviso ok"><span>✓</span><div>' +
-        (k ? "Guardado. Probalo con el botón de al lado." : "Borrado.") + "</div></div>";
+        "Guardado. Probalo con el botón de al lado.</div></div>";
     })
     .catch(function(e){ toast(explicarError(e), "error"); });
 };
@@ -8242,8 +8480,10 @@ $("btnGuardarGemini").onclick = function(){
    la que vale, y el sistema separa cuánto fue de Gemini y cuánto del viaje. */
 $("btnProbarGemini").onclick = function(){
   var cont = $("cfgGeminiEstado");
-  var k = $("cfgGeminiKey").value.trim(), m = $("cfgGeminiModelo").value.trim();
-  if (k || m) _geminiConf = { key: k, modelo: m };
+  /* Al que no es administrador no se le cargan los datos en pantalla: probar
+     con los casilleros vacíos le borraría la configuración que sí leyó. */
+  if (esAdminRol()) _geminiConf = _confIADePantalla();
+  if (usaCloudflare(_geminiConf)){ probarCloudflare(cont); return; }
 
   function seg(ms){ return (ms / 1000).toFixed(1).replace(".", ",") + " s"; }
   function una(){
@@ -8296,6 +8536,44 @@ $("btnProbarGemini").onclick = function(){
   });
 };
 
+/* Con Cloudflare la prueba es leer un papel, que es para lo que está: uno
+   inventado y dibujado acá mismo, así va por el camino de las imágenes, que es
+   el difícil. Si el importe vuelve bien, anda todo lo que hay en el medio. */
+function _papelDePrueba(){
+  var c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = 1000; c.height = 560;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#000"; g.font = "bold 30px Arial";
+  g.fillText("VOLANTE ELECTRÓNICO DE PAGO — PRUEBA", 40, 70);
+  g.font = "26px Arial";
+  ["Organismo: ARCA", "Nro. VEP: 1029384756", "Período: 11/2026", "Fecha de vencimiento: 21/12/2026",
+   "Impuesto: Monotributo", "Importe total a pagar: $ 84.317,65"].forEach(function(t, i){
+    g.fillText(t, 40, 150 + i * 62);
+  });
+  return new Promise(function(resolve){
+    c.toBlob(function(b){ resolve(new File([b], "prueba.png", { type:"image/png" })); }, "image/png");
+  });
+}
+
+function probarCloudflare(cont){
+  cont.innerHTML = '<div class="aviso info"><span>⏳</span><div>Probando con un papel inventado… ' +
+    "si el backend estaba dormido, puede tardar.</div></div>";
+  return _papelDePrueba().then(function(f){ return preguntarAGemini(_promptPapel(), f, 0); }).then(function(txt){
+    var d = jsonDeGemini(txt), bien = parseFloat(d.importe) === 84317.65;
+    cont.innerHTML = '<div class="aviso ' + (bien ? "ok" : "warn") + '"><span>' + (bien ? "✨" : "⚠️") + "</span><div>" +
+      (bien
+        ? "<b>Anda.</b> Leyó bien un papel de prueba: " + esc(pesos(d.importe)) + ", en " +
+          (_geminiUltimo.total / 1000).toFixed(1).replace(".", ",") + " segundos."
+        : "<b>La conexión anda, pero leyó mal el papel de prueba.</b> El importe era $ 84.317,65 y devolvió " +
+          esc(String(d.importe)) + ". Revisá cada importe antes de usarlo.") +
+      "</div></div>";
+  }).catch(function(e){
+    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No anda.</b><br>' + esc(e.message) +
+      (e.original ? '<div class="ayuda" style="margin-top:6px">Cloudflare dijo: ' + esc(e.original) + "</div>" : "") +
+      "</div></div>";
+  });
+}
+
 $("btnProbarBackend").onclick = function(){
   var cont = $("cfgBackEstado");
   var url   = normalizarUrlBackend($("cfgBackUrl").value);
@@ -8322,6 +8600,10 @@ $("btnProbarBackend").onclick = function(){
           "</div></div>" +
           /* La IA se informa aparte y con los pasos adentro: es lo que más se
              consulta y mandar a buscar la instrucción a otro lado no sirve. */
+          (usaCloudflare(_geminiConf)
+            ? '<div class="aviso info" style="margin-top:10px"><span>✨</span><div>La IA elegida es la de Cloudflare: ' +
+              "se prueba más abajo, en <b>Asistente (IA)</b>.</div></div>"
+            :
           '<div class="aviso ' + (d.geminiConfigurado ? "ok" : "bad") + '" style="margin-top:10px"><span>' +
             (d.geminiConfigurado ? "✨" : "⚠️") + "</span><div><b>Asistente y lectura con IA: " +
             (d.geminiConfigurado
@@ -8339,7 +8621,7 @@ $("btnProbarBackend").onclick = function(){
                 "escrito igual (sin espacios ni otra variante), que la hayas puesto en el <b>mismo servicio</b> " +
                 "que corre este backend, y que Railway haya terminado de redesplegar (en Deployments tiene que " +
                 "figurar uno posterior al cambio).") +
-          "</div></div>";
+          "</div></div>");
       });
     })
     .catch(function(e){
@@ -10147,7 +10429,7 @@ function _lqLeerLote(clave, files){
 function _lqUnPapel(claveOrigen, f){
   return conLimite(preguntarAGemini(_promptPapel(), f, 0), ESPERA_IA, "La IA")
     .then(function(r){
-      var d = jsonDeGemini(r) || {};
+      var d = _comprobarCifras(jsonDeGemini(r) || {}, f);
       var destino = _lqDestinoDelPapel(claveOrigen, d);
       if (destino.error) return { nombre:f.name, estado:"no", texto:destino.error };
 
@@ -10167,7 +10449,9 @@ function _lqUnPapel(claveOrigen, f){
         }
         return { nombre:f.name, estado:"ok", destino:destino.clave,
                  texto: nombreTipoArchivo(tipo) + " → " + corto +
-                        (d.importe ? " · " + pesos(d.importe) : "") };
+                        (d.importe ? " · " + pesos(d.importe) : "") +
+                        (d.importe && d.deImagen ? " (es una imagen: comparalo)" : "") +
+                        (d.noFiguran && d.noFiguran.length ? " · sin cargar: " + d.noFiguran.join(", ") : "") };
       });
     })
     .catch(function(e){
@@ -10309,7 +10593,7 @@ function leerPapelDeLiquidacion(clave, reintento){
       "Reintento " + intento + " de " + ESPERAS_GEMINI.length + ", en " + segundos + " segundos…</div></div>";
   }).then(function(r){
     _lqReloj();
-    var d = jsonDeGemini(r);
+    var d = _comprobarCifras(jsonDeGemini(r), f);
     _papelLeido[clave] = d;
 
     var no = papelNoVa(clave, corto, d);
@@ -10343,9 +10627,10 @@ function leerPapelDeLiquidacion(clave, reintento){
       (falla === "saldo"
         ? "<b>La IA se quedó sin saldo.</b> No es tu archivo. Hay que cargar crédito en " +
           '<a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">Google AI Studio → Billing</a>, ' +
-          "con la cuenta de Google dueña de la clave; hasta entonces no va a leer ningún papel."
+          "con la cuenta de Google dueña de la clave, o elegir la IA gratis en <b>Configuración → Asistente (IA)</b>."
         : falla
-        ? "<b>" + esc(e.message) + "</b> Lo intenté " + (ESPERAS_GEMINI.length + 1) + " veces."
+        ? "<b>" + esc(e.message) + "</b>" +
+          (SIN_REINTENTO.indexOf(falla) === -1 ? " Lo intenté " + (ESPERAS_GEMINI.length + 1) + " veces." : "")
         : "No pude leerlo: " + esc(e.message || String(e))) +
       " <b>No pude revisar que sea de " + esc(corto) + " y de este período</b>, así que lo dejé adjunto sin verificar. " +
       (sinImporte
@@ -10354,8 +10639,8 @@ function leerPapelDeLiquidacion(clave, reintento){
         : "") +
       '<div style="margin-top:8px"><a href="#" onclick="leerPapelDeLiquidacion(\'' + clave + '\',true);return false;">Probar de nuevo</a></div>' +
       (falla === "saturada" ? '<div class="ayuda" style="margin-top:6px">Si sigue pasando, en <b>Configuración → Asistente (IA)</b> ' +
-        "podés poner otro modelo.</div>" : "") +
-      (falla && e.original ? '<div class="ayuda" style="margin-top:6px">Google dijo: ' + esc(e.original) + "</div>" : "") +
+        "podés cambiar de IA o de modelo.</div>" : "") +
+      (falla && e.original ? '<div class="ayuda" style="margin-top:6px">' + e.quien + " dijo: " + esc(e.original) + "</div>" : "") +
       "</div></div>";
   });
 
@@ -10447,6 +10732,14 @@ function _avisoPapelLeido(clave, corto, d){
   var html = "";
   if (avisos.length){
     html += '<div class="aviso warn"><span>📅</span><div>' + avisos.join("<br>") + "</div></div>";
+  }
+  if (d.noFiguran && d.noFiguran.length){
+    html += '<div class="aviso warn"><span>🔎</span><div>La IA dio un dato que no encontré escrito en el papel y ' +
+      "<b>no lo cargué</b>: " + esc(d.noFiguran.join(", ")) + ". Miralo y escribilo a mano.</div></div>";
+  }
+  if (d.deImagen && completados.length){
+    html += '<div class="aviso warn"><span>🔎</span><div>Lo leí de una imagen, no de texto: ' +
+      "<b>compará los números con el papel</b>.</div></div>";
   }
   html += '<div class="aviso ' + (completados.length ? "ok" : "info") + '"><span>' +
     (completados.length ? "✓" : "ℹ️") + "</span><div>" +
@@ -12245,7 +12538,7 @@ function abrirImportarAlicuotas(){
     '<div class="campo"><label>…o pegá acá el texto del anexo</label>' +
       '<textarea id="iaTexto" rows="7" placeholder="691001 Servicios jurídicos 5,00&#10;692000 Servicios de contabilidad 5,00"></textarea>' +
       '<div class="ayuda">Un renglón por actividad. No importa el orden de las columnas mientras el código vaya antes del nombre.</div></div>' +
-    '<label class="check"><input type="checkbox" id="iaIA"> Leer con IA (Gemini) en vez de interpretarlo solo</label>' +
+    '<label class="check"><input type="checkbox" id="iaIA"> Leer con IA en vez de interpretarlo solo</label>' +
     '<div class="ayuda" style="margin-top:-4px">Necesario para los PDF escaneados y para los anexos con columnas raras. Para un anexo muy largo conviene ir de a unas pocas páginas.</div>' +
     '<div id="iaEstado" style="margin-top:14px"></div>' +
     '<div id="iaPreview"></div>',
@@ -12677,12 +12970,9 @@ function renderConfig(){
   $("cfgBackUrl").value   = back.url || "";
   $("cfgBackToken").value = back.token || "";
 
-  /* La clave de Gemini se lee aparte: vive en la rama de administradores y
+  /* Las claves de la IA se leen aparte: viven en la rama de administradores y
      para un rol menor la lectura falla, sin que eso rompa la pantalla. */
-  if (esAdminRol()) leerConfGemini().then(function(c){
-    if ($("cfgGeminiKey"))    $("cfgGeminiKey").value    = c.key || "";
-    if ($("cfgGeminiModelo")) $("cfgGeminiModelo").value = c.modelo || "";
-  });
+  if (esAdminRol()) leerConfGemini().then(pintarConfIA);
 
   pintarEstadoBoveda();
   pintarMunicipios();
@@ -13940,7 +14230,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v101";
+var VERSION_APP = "v102";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------

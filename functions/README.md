@@ -134,6 +134,9 @@ base64 -w0 ebd.key
 | `GEMINI_API_KEY` | Clave de Google Gemini. La usan el lector de constancias con IA y el asistente | Para la IA |
 | `GEMINI_MODEL` | Modelo a usar. Sin definir, `gemini-3.6-flash` | No |
 
+La otra IA, la de Cloudflare, no lleva variables: su cuenta y su clave se cargan en el
+sistema (Configuración → Asistente (IA)) y llegan en cada pedido a `POST /cloudflare`.
+
 Sin `APP_API_TOKEN` el backend queda abierto a cualquiera que descubra la URL.
 Sin `ALLOWED_ORIGINS`, cualquier página puede llamarlo desde el navegador.
 
