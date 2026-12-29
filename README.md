@@ -1031,6 +1031,32 @@ estudio. Si EmailJS está cargado, sigue mandando por ahí, como antes.
 - Cada cliente muestra su resultado. Un correo mal escrito no frena a los demás;
   un permiso vencido sí, y ofrece seguir con los que faltan.
 
+### VEP adeudados de períodos anteriores
+
+Al pie de cada impuesto de la liquidación hay un lugar para lo que el cliente
+**debe de meses anteriores**: uno o varios, cada uno con su mes, importe, número,
+vencimiento y archivo. Se suben varios juntos y se leen con la misma IA que los
+papeles del mes, o se cargan a mano.
+
+- **Se suman al total** del mes en el que se cargan. El aviso los lista aparte,
+  bajo «Adeudado de períodos anteriores», con el mes de cada uno, y el 📎 manda
+  también sus archivos.
+- **Una deuda está en un solo mes a la vez.** Vive en
+  `liquidaciones/<cliente>/<mes en que se reclama>/adeudados/<id>`. Si sigue sin
+  pagarse, en la liquidación siguiente aparece **Traerlo a este mes**, que la
+  mueve. El mes viejo conserva su importe original: el VEP que se saca después
+  trae intereses y es otro número.
+- **Ya está pagado** lo saca del total, del aviso y de los papeles, sin borrarlo.
+- El mismo número de VEP no se puede cargar dos veces. Dos del mismo mes sí, con
+  un aviso.
+- Con «No hay deuda» tildado y un adeudado sin pagar, la pantalla lo marca y esa
+  frase no sale en el mail.
+- Un VEP viejo subido en el lugar del mes **ya no pisa** al del mes: si el mes
+  tiene el suyo, el viejo va a los adeudados.
+
+Los archivos van a los papeles del cliente, en el mes que deben. No hace falta
+tocar las reglas de Firebase.
+
 ### Los adjuntos van adentro del mail
 
 El link de redacción de Gmail **no puede llevar archivos**: acepta
