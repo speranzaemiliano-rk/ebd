@@ -1684,6 +1684,10 @@ tbody tr:hover{background:#FAFAFC}
     </section>
 
     <section class="panel" id="tabCaja">
+      <nav class="sub-tabs" id="cajaVista" style="display:none" aria-label="Cómo ver la caja">
+        <button type="button" data-vista="unificada">Caja unificada</button>
+        <button type="button" data-vista="socios">Cajas por socio</button>
+      </nav>
       <div class="grid g4" id="kpisCuentas" style="margin-bottom:18px"></div>
 
       <div class="card">
@@ -1700,6 +1704,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn sec chico" id="btnCajaMes">Este mes</button>
           <button class="btn sec chico" id="btnCajaAnio">Este año</button>
           <button class="btn sec chico" id="btnCajaTodo">Todo</button>
+          <select id="cajaDeQuien" style="display:none"></select>
           <select id="cajaCuenta"></select>
           <select id="cajaTipo">
             <option value="">Ingresos y egresos</option>
@@ -1710,6 +1715,7 @@ tbody tr:hover{background:#FAFAFC}
         </div>
         <div id="tablaCaja"></div>
       </div>
+      <div id="cajasPorSocio"></div>
     </section>
 
     <!-- ---------- MAILS ---------- -->
@@ -13871,7 +13877,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v99";
+var VERSION_APP = "v100";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
@@ -14146,6 +14152,12 @@ function titularesCargados(){
   Object.keys(ESTADO.cuentas).forEach(function(id){
     var t = (ESTADO.cuentas[id].titular || "").trim();
     if (t) set[t] = true;
+  });
+  /* También los socios ya cargados: es el nombre que hace que la cuenta entre
+     en la caja de ese socio, y así no hay que escribirlo de memoria. */
+  if (esAdminRol()) sociosOrdenados(true).forEach(function(sid){
+    var n = (ESTADO.socios[sid].nombre || "").trim();
+    if (n) set[n] = true;
   });
   return Object.keys(set).sort();
 }
@@ -15348,6 +15360,191 @@ function entraEnRango(m, r){
   return true;
 }
 
+/* ---------- LA CAJA, UNIFICADA O POR SOCIO ----------
+   Por socio es otra forma de MIRAR los mismos movimientos: no se guarda nada
+   nuevo ni se toca lo cargado, y los socios son los de la pestaña Socios.
+   Cada movimiento cae en una caja según esto, en orden:
+
+   1. Si la cuenta es de un socio (su titular), va entero a la caja de ese
+      socio: es su banco y la plata está ahí.
+   2. Si la cuenta es compartida y del otro lado hay un cliente, sigue al
+      cliente: al socio que lo atiende o, si son varios, según su reparto.
+   3. Lo demás —gastos en cuentas compartidas, clientes sin socio— queda en la
+      caja común. No se reparte solo: nadie dijo cómo se parten los gastos.
+
+   La suma de las cajas da siempre la unificada, al centavo: cada parte se
+   redondea y la última se lleva la diferencia.
+
+   La ve sólo el administrador, igual que Socios. Para el resto la Caja es la
+   de siempre. */
+var _cajaVista = "unificada";
+try { if (localStorage.getItem("ebd_caja_vista") === "socios") _cajaVista = "socios"; } catch (_) {}
+
+function cajaPorSocio(){ return esAdminRol() && _cajaVista === "socios"; }
+
+/* El titular es texto libre: «Diego» tiene que encontrar a «Diego Pérez» y al
+   revés. Si le queda bien a más de un socio no se adivina: "" = compartida. */
+function socioDeTitular(titular){
+  var t = _sinTildes(titular).toLowerCase();
+  if (!t) return "";
+  var exactos = [], parecidos = [];
+  sociosOrdenados(false).forEach(function(sid){
+    var n = _sinTildes(ESTADO.socios[sid].nombre).toLowerCase();
+    if (!n) return;
+    if (n === t){ exactos.push(sid); return; }
+    var largo = n.length > t.length ? n : t, corto = largo === n ? t : n;
+    /* «Diego y Ana» no es la cuenta de Diego */
+    if (largo.indexOf(corto + " ") === 0 && !/[\/,&+]| y | e | - /.test(largo)) parecidos.push(sid);
+  });
+  var c = exactos.length ? exactos : parecidos;
+  return c.length === 1 ? c[0] : "";
+}
+
+function socioDeCuenta(cuentaId){
+  return socioDeTitular((ESTADO.cuentas[cuentaId] || {}).titular || "");
+}
+
+/* A qué cajas va un movimiento: [{ caja, monto, pct }]. caja "" = común. */
+function partesDeMovimiento(m){
+  var duenio = socioDeCuenta(m.cuentaId);
+  if (duenio) return [{ caja: duenio, monto: m.monto, pct: 100 }];
+
+  var rep  = m.contraparteTipo === "cliente" && m.contraparteId ? repartoDeCliente(m.contraparteId) : {};
+  var sids = Object.keys(rep).filter(function(sid){ return rep[sid] > 0; });
+  var suma = 0;
+  sids.forEach(function(sid){ suma += rep[sid]; });
+  /* Un reparto mal cargado no se corrige acá: queda en la común hasta que lo
+     arreglen en Socios, donde ya figura en rojo. */
+  if (!sids.length || Math.abs(suma - 100) > 0.01) return [{ caja: "", monto: m.monto, pct: 100 }];
+
+  var resto = m.monto;
+  return sids.map(function(sid, i){
+    var v = i === sids.length - 1 ? _redondear2(resto) : _redondear2(m.monto * rep[sid] / 100);
+    resto -= v;
+    return { caja: sid, monto: v, pct: rep[sid] };
+  });
+}
+
+function nombreCaja(caja){ return caja ? (ESTADO.socios[caja] || {}).nombre || "Socio" : "Caja común"; }
+
+/* El saldo de hoy de cada caja: caja -> { total, propias:[{id,saldo}], compartidas }.
+   Sólo cuentas activas, como en las tarjetas de la vista unificada. */
+function saldosPorCaja(){
+  var out = {}, compartida = {};
+  sociosOrdenados(false).concat([""]).forEach(function(c){ out[c] = { total: 0, propias: [], compartidas: 0 }; });
+  Object.keys(ESTADO.cuentas).forEach(function(id){
+    if (ESTADO.cuentas[id].activa === false) return;
+    var duenio = socioDeCuenta(id);
+    if (duenio){ out[duenio].propias.push({ id: id, saldo: saldoCuenta(id) }); return; }
+    compartida[id] = true;
+    out[""].compartidas += ESTADO.cuentas[id].saldoInicial || 0;
+  });
+  Object.keys(ESTADO.caja).forEach(function(k){
+    var m = ESTADO.caja[k];
+    if (!compartida[m.cuentaId]) return;
+    partesDeMovimiento(m).forEach(function(p){
+      out[p.caja].compartidas += m.tipo === "ingreso" ? p.monto : -p.monto;
+    });
+  });
+  Object.keys(out).forEach(function(c){
+    var o = out[c];
+    o.compartidas = _redondear2(o.compartidas);
+    o.total = o.compartidas;
+    o.propias.forEach(function(x){ o.total += x.saldo; });
+    o.total = _redondear2(o.total);
+  });
+  return out;
+}
+
+/* Las cajas a mostrar: los socios activos siempre; uno dado de baja, sólo si
+   todavía tiene plata o movimientos; la común, al final. */
+function cajasVisibles(saldos){
+  var conAlgo = {};
+  Object.keys(ESTADO.caja).forEach(function(k){
+    partesDeMovimiento(ESTADO.caja[k]).forEach(function(p){ conAlgo[p.caja] = true; });
+  });
+  return sociosOrdenados(false).filter(function(sid){
+    return ESTADO.socios[sid].activo !== false || conAlgo[sid] || saldos[sid].total;
+  }).concat([""]);
+}
+
+function elegirVistaCaja(vista){
+  _cajaVista = vista;
+  try { localStorage.setItem("ebd_caja_vista", vista); } catch (_) {}
+  renderCaja();
+}
+
+function pintarCajasPorSocio(lista, r, conCuenta){
+  var saldos = saldosPorCaja(), cajas = cajasVisibles(saldos), quien = $("cajaDeQuien").value;
+
+  if (!sociosOrdenados(true).length){
+    $("tablaCaja").innerHTML = '<div class="aviso warn"><span>🤝</span><div>' +
+      (_sociosBloqueado ? "No se pudieron leer los socios: la pestaña <b>Socios</b> explica cómo arreglarlo."
+                        : "Todavía no hay socios cargados. Se cargan en la pestaña <b>Socios</b>.") + "</div></div>";
+  }
+
+  var total = 0;
+  $("kpisCuentas").innerHTML = cajas.map(function(c){
+    var s = saldos[c].total;
+    total += s;
+    return '<div class="kpi' + (s < 0 ? " bad" : "") + '"><div class="lbl">' + esc(nombreCaja(c)) + "</div>" +
+      '<div class="val">' + pesosCorto(s) + '</div><div class="pie">' + (c ? "saldo de su caja" : "sin socio") + "</div></div>";
+  }).join("") +
+    '<div class="kpi ok"><div class="lbl">Saldo total</div><div class="val">' + pesosCorto(_redondear2(total)) +
+    '</div><div class="pie">igual que la caja unificada</div></div>';
+
+  /* Cada movimiento, partido por caja */
+  var porCaja = {};
+  cajas.forEach(function(c){ porCaja[c] = { filas: [], ing: 0, egr: 0 }; });
+  lista.forEach(function(m){
+    partesDeMovimiento(m).forEach(function(p){
+      var x = porCaja[p.caja];
+      x.filas.push(Object.assign({}, m, { monto: p.monto, _pct: p.pct }));
+      if (m.tipo === "ingreso") x.ing += p.monto; else x.egr += p.monto;
+    });
+  });
+
+  if (sociosOrdenados(true).length && !quien){
+    var ti = 0, te = 0;
+    $("tablaCaja").innerHTML = '<div class="tabla-wrap"><table><thead><tr><th>Caja</th><th class="num">Ingresos</th>' +
+      '<th class="num">Egresos</th><th class="num">Diferencia</th><th class="num">Saldo actual</th></tr></thead><tbody>' +
+      cajas.map(function(c){
+        var x = porCaja[c];
+        ti += x.ing; te += x.egr;
+        return "<tr><td><b>" + esc(nombreCaja(c)) + "</b></td>" +
+          '<td class="num" style="color:var(--verde)">' + pesos(x.ing) + "</td>" +
+          '<td class="num" style="color:var(--rojo)">' + pesos(x.egr) + "</td>" +
+          '<td class="num">' + pesos(_redondear2(x.ing - x.egr)) + "</td>" +
+          '<td class="num"><b>' + pesos(saldos[c].total) + "</b></td></tr>";
+      }).join("") +
+      '<tr style="background:var(--fondo)"><td><b>Todas las cajas</b></td>' +
+        '<td class="num"><b style="color:var(--verde)">' + pesos(ti) + "</b></td>" +
+        '<td class="num"><b style="color:var(--rojo)">' + pesos(te) + "</b></td>" +
+        '<td class="num"><b>' + pesos(_redondear2(ti - te)) + "</b></td>" +
+        '<td class="num"><b>' + pesos(_redondear2(total)) + "</b></td></tr></tbody></table></div>" +
+      '<div class="ayuda" style="margin-top:10px">Ingresos y egresos: ' + esc(textoRangoCaja(r)) +
+        ". El saldo es el de hoy, con todos los movimientos.</div>";
+  } else if (quien){
+    $("tablaCaja").innerHTML = "";
+  }
+
+  $("cajasPorSocio").innerHTML = cajas.filter(function(c){
+    if (quien) return quien === (c || "comun");
+    return !conCuenta || porCaja[c].filas.length;
+  }).map(function(c){
+    var s = saldos[c];
+    var partes = s.propias.map(function(x){ return esc(nombreCuenta(x.id)) + ": <b>" + pesos(x.saldo) + "</b>"; });
+    if (c && s.compartidas) partes.push("En cuentas compartidas: <b>" + pesos(s.compartidas) + "</b>");
+    return '<div class="card"><div class="card-head"><h2>' + (c ? "Caja de " + esc(nombreCaja(c)) : "Caja común") + "</h2>" +
+        '<div style="white-space:nowrap">Saldo actual <b' + (s.total < 0 ? ' style="color:var(--rojo)"' : "") + ">" + pesos(s.total) + "</b></div></div>" +
+      (partes.length ? '<div class="ayuda" style="margin:-8px 0 14px">' + partes.join(" · ") + "</div>" : "") +
+      (c ? "" : '<div class="aviso info"><span>ℹ️</span><div>Acá queda lo que no es de ningún socio: los gastos pagados desde ' +
+        "cuentas compartidas y lo que pagan los clientes sin socio. Una cuenta pasa a la caja de un socio cuando es el " +
+        "<b>titular</b> (botón <b>Cuentas</b>), y un cliente cuando lo asignás en <b>Socios</b>.</div></div>") +
+      tablaMovimientos(porCaja[c].filas, r) + "</div>";
+  }).join("");
+}
+
 function renderCaja(){
   /* Arranca en el mes en curso: es lo que se mira casi siempre, y el que
      quiera más abre el rango. */
@@ -15364,6 +15561,25 @@ function renderCaja(){
     $(id).onchange = function(){ _cajaRangoTocado = true; renderCaja(); };
   });
   $("cajaBuscar").oninput = renderCaja;
+
+  var porSocio = cajaPorSocio();
+  $("cajaVista").style.display = esAdminRol() ? "" : "none";
+  Array.prototype.forEach.call($("cajaVista").children, function(b){
+    var si = (b.dataset.vista === "socios") === porSocio;
+    b.className = si ? "activo" : "";
+    b.setAttribute("aria-pressed", si ? "true" : "false");
+    b.onclick = function(){ elegirVistaCaja(b.dataset.vista); };
+  });
+  var selQ = $("cajaDeQuien"), quien = selQ.value;
+  selQ.style.display = porSocio ? "" : "none";
+  selQ.innerHTML = '<option value="">Todas las cajas</option>' + (porSocio
+    ? cajasVisibles(saldosPorCaja()).map(function(c){
+        return '<option value="' + esc(c || "comun") + '">' + esc(nombreCaja(c)) + "</option>";
+      }).join("") : "");
+  selQ.value = quien;
+  if (selQ.selectedIndex < 0) selQ.value = "";
+  selQ.onchange = renderCaja;
+  $("cajasPorSocio").innerHTML = "";
 
   /* Tarjetas de saldo por cuenta */
   var ids = Object.keys(ESTADO.cuentas).filter(function(id){ return ESTADO.cuentas[id].activa !== false; });
@@ -15396,10 +15612,17 @@ function renderCaja(){
   });
   lista.sort(function(a,b){ return a.fecha.localeCompare(b.fecha) || (a.creado || "").localeCompare(b.creado || ""); });
 
+  if (porSocio) pintarCajasPorSocio(lista, r, !!fCta);
+  else $("tablaCaja").innerHTML = tablaMovimientos(lista, r);
+}
+
+/* La tabla de movimientos, la misma para la caja unificada y para la de cada
+   socio. `_pct` viene sólo por socio: menos de 100 es un cliente repartido, y
+   el importe de la fila es la parte de esa caja. */
+function tablaMovimientos(lista, r){
   if (!lista.length){
-    $("tablaCaja").innerHTML = '<div class="vacio"><div class="ico">💵</div><div>Sin movimientos en ' +
+    return '<div class="vacio"><div class="ico">💵</div><div>Sin movimientos en ' +
       esc(textoRangoCaja(r)) + ".</div></div>";
-    return;
   }
 
   var ing = 0, egr = 0, corriente = 0;
@@ -15415,7 +15638,8 @@ function renderCaja(){
 
     html += "<tr><td>" + m.fecha.split("-").reverse().join("/") + "</td>" +
       "<td><b>" + esc(m.concepto) + "</b>" +
-        (m.origen === "honorario" ? ' <span class="badge b-azul">automático</span>' : "") + "</td>" +
+        (m.origen === "honorario" ? ' <span class="badge b-azul">automático</span>' : "") +
+        (m._pct < 99.995 ? ' <span class="badge b-gris">su ' + String(_redondear2(m._pct)).replace(".", ",") + "%</span>" : "") + "</td>" +
       "<td>" + esc(m.contraparteNombre || "—") + "</td>" +
       "<td>" + esc(nombreMedio(m.medio)) + "</td>" +
       "<td>" + esc(nombreCuenta(m.cuentaId)) + "</td>" +
@@ -15438,7 +15662,7 @@ function renderCaja(){
     '<td class="num"><b style="color:var(--verde)">' + pesos(ing) + "</b></td>" +
     '<td class="num"><b style="color:var(--rojo)">' + pesos(egr) + "</b></td>" +
     '<td class="num"><b>' + pesos(ing - egr) + "</b></td><td></td></tr>";
-  $("tablaCaja").innerHTML = html + "</tbody></table></div>";
+  return html + "</tbody></table></div>";
 }
 
 function formMovimiento(m){
@@ -15869,6 +16093,7 @@ $("btnCajaExportar").onclick = function(){
   /* Se baja lo que se está viendo, no el mes en curso: si alguien abrió el año
      entero y exporta, esperar un solo mes sería una sorpresa fea. */
   var r = rangoCaja();
+  if (cajaPorSocio()){ exportarCajasPorSocio(r); return; }
   var filas = [["Fecha","Tipo","Concepto","Contraparte","Medio","Cuenta","Importe"]];
   Object.keys(ESTADO.caja).map(function(k){ return ESTADO.caja[k]; })
     .filter(function(m){ return entraEnRango(m, r); })
@@ -15877,10 +16102,34 @@ $("btnCajaExportar").onclick = function(){
       filas.push([m.fecha, m.tipo, m.concepto, m.contraparteNombre || "",
                   nombreMedio(m.medio), nombreCuenta(m.cuentaId), m.monto.toFixed(2)]);
     });
-  var nombre = !r.desde && !r.hasta ? "todo"
-             : (r.desde === r.hasta ? r.desde : (r.desde || "inicio") + "-a-" + (r.hasta || "hoy"));
-  bajarCSV(filas, "caja-" + nombre + ".csv");
+  bajarCSV(filas, "caja-" + _rangoParaArchivo(r) + ".csv");
 };
+
+function _rangoParaArchivo(r){
+  return !r.desde && !r.hasta ? "todo"
+       : (r.desde === r.hasta ? r.desde : (r.desde || "inicio") + "-a-" + (r.hasta || "hoy"));
+}
+
+/* El mismo CSV con la caja adelante. Un cobro repartido entre dos socios sale
+   en dos filas, cada una con su parte: la columna sigue sumando lo mismo. */
+function exportarCajasPorSocio(r){
+  var quien = $("cajaDeQuien").value;
+  var filas = [["Caja","Fecha","Tipo","Concepto","Contraparte","Medio","Cuenta","Importe"]];
+  var movs = Object.keys(ESTADO.caja).map(function(k){ return ESTADO.caja[k]; })
+    .filter(function(m){ return entraEnRango(m, r); })
+    .sort(function(a,b){ return a.fecha.localeCompare(b.fecha); });
+  cajasVisibles(saldosPorCaja()).forEach(function(c){
+    if (quien && quien !== (c || "comun")) return;
+    movs.forEach(function(m){
+      partesDeMovimiento(m).forEach(function(p){
+        if (p.caja !== c) return;
+        filas.push([nombreCaja(c), m.fecha, m.tipo, m.concepto, m.contraparteNombre || "",
+                    nombreMedio(m.medio), nombreCuenta(m.cuentaId), p.monto.toFixed(2)]);
+      });
+    });
+  });
+  bajarCSV(filas, "cajas-por-socio-" + _rangoParaArchivo(r) + ".csv");
+}
 
 /* --- Cuentas --- */
 $("btnGestionCuentas").onclick = function(){
@@ -15914,7 +16163,8 @@ function editarCuenta(id){
     '<div class="campo"><label>Nombre *</label><input type="text" id="ctNombre" value="' + esc(c.nombre || "") +
       '" placeholder="Banco Galicia, Santander, Mercado Pago…"></div>' +
     '<div class="campo"><label>Titular</label><input type="text" id="ctTitular" list="dlTitularesCfg" value="' + esc(c.titular || "") +
-      '" placeholder="Diego"><div class="ayuda">De quién es la cuenta. Se muestra al lado del nombre para no confundir dos cuentas del mismo banco.</div></div>' +
+      '" placeholder="Diego"><div class="ayuda">De quién es la cuenta. Se muestra al lado del nombre para no confundir dos cuentas del mismo banco.' +
+      (esAdminRol() ? " Si es uno de los socios, lo que se mueve en esta cuenta va a <b>su caja</b>." : "") + "</div></div>" +
     '<datalist id="dlTitularesCfg">' + titularesCargados().map(function(t){
       return '<option value="' + esc(t) + '"></option>';
     }).join("") + "</datalist>" +
