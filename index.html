@@ -11846,13 +11846,13 @@ $("btnRecalcularLiq").onclick = function(){
       { texto:"Recalcular", accion:function(){
           var updates = {};
           ids.forEach(function(id){
-            var c = ESTADO.clientes[id];
-            var prev = liqDe(id, periodo).arca || {};
-            var nuevo = { monto: cuotaActual(c, fecha), vep: prev.vep || "", vencimiento: prev.vencimiento || "", link: prev.link || "" };
-            updates["liquidaciones/" + id + "/" + periodo + "/arca"] = nuevo;
-            if (!ESTADO.liquidaciones[id]) ESTADO.liquidaciones[id] = {};
-            if (!ESTADO.liquidaciones[id][periodo]) ESTADO.liquidaciones[id][periodo] = {};
-            ESTADO.liquidaciones[id][periodo].arca = nuevo;
+            /* ⚠️ Sólo el importe, por su ruta. Escribir el nodo entero se llevaba
+               el archivo del VEP y el «no hay boleta» que viven al lado. */
+            var cuota = cuotaActual(ESTADO.clientes[id], fecha);
+            updates["liquidaciones/" + id + "/" + periodo + "/arca/monto"] = cuota;
+            var L = ESTADO.liquidaciones[id] = ESTADO.liquidaciones[id] || {};
+            var m = L[periodo] = L[periodo] || {};
+            m.arca = Object.assign({}, m.arca, { monto: cuota });
           });
           ref("").update(updates).then(function(){
             cerrarModal(); toast("Cuotas recalculadas", "ok"); renderLiquidacion();
