@@ -621,6 +621,134 @@ app.post('/gemini', async (req, res) => {
 });
 
 /* ==========================================================================
+   CLOUDFLARE — la misma lectura, con una IA que no cobra
+
+   Workers AI regala 10.000 «neuronas» por día y pasado eso contesta un error:
+   en el plan gratis no hay forma de que cobre. Por contrato no entrena con lo
+   que se le manda ni lo guarda, que es lo que importa con papeles de clientes.
+
+   La cuenta y la clave llegan en cada pedido, igual que la clave de Gemini
+   guardada en la base: salen de `credenciales`, que sólo leen los admin.
+
+   No acepta PDF. El sistema manda el texto que ya sacó en el navegador o, si
+   el papel es un escaneo, las imágenes de las páginas.
+   ========================================================================== */
+
+const CF_MODELO = '@cf/google/gemma-4-26b-a4b-it';
+const CF_MAX_IMAGENES = 24;   /* tope del modelo por pedido */
+
+/* Qué pasó, por el código interno de Cloudflare y no por el texto. El sistema
+   elige el cartel y si vale la pena reintentar según esta palabra. */
+function _fallaCloudflare(estado, codigo) {
+  if (codigo === 3036 || codigo === 4006) return 'cupo';
+  /* Modelo que no existe, jubilado o sólo para el plan pago: no es la clave,
+     y lo que dice Cloudflare ya explica cuál de los tres es. */
+  if ([5007, 5028, 5035, 3042].indexOf(codigo) !== -1) return '';
+  if (estado === 401 || estado === 403 || codigo === 10000 || codigo === 9109) return 'clave';
+  if (codigo === 3040 || codigo === 3007 || codigo === 3008) return 'saturada';
+  if (estado === 429) return 'limite';
+  if (estado === 408 || estado >= 500) return 'saturada';
+  return '';
+}
+
+app.post('/cloudflare', async (req, res) => {
+  const b      = req.body || {};
+  const cuenta = limpiar(b.cuenta);
+  const clave  = limpiar(b.clave);
+  const modelo = limpiar(b.modelo) || CF_MODELO;
+  const prompt = limpiar(b.prompt);
+  const imagenes = Array.isArray(b.imagenes) ? b.imagenes : [];
+
+  if (!cuenta || !clave) {
+    return res.status(503).json({
+      error: 'Falta la clave de Cloudflare',
+      detalle: 'Falta el ID de cuenta o la clave de Cloudflare. Las carga un administrador en ' +
+               'Configuración → Asistente (IA).'
+    });
+  }
+  /* Los dos van adentro de la dirección a la que se llama: con cualquier otra
+     forma el pedido, con la clave puesta, podría terminar en otro lado. */
+  if (!/^[0-9a-f]{32}$/i.test(cuenta)) {
+    return res.status(400).json({ error: 'ID de cuenta inválido', falla: 'clave', modelo,
+      detalle: 'El ID de cuenta de Cloudflare son 32 letras y números. Fijate de no haberlo cruzado con la clave.' });
+  }
+  if (!/^@cf\/[\w.-]+\/[\w.-]+$/.test(modelo)) {
+    return res.status(400).json({ error: 'Modelo inválido',
+      detalle: 'El modelo de Cloudflare se escribe como ' + CF_MODELO });
+  }
+  if (!prompt) return res.status(400).json({ error: 'Falta el texto de la consulta' });
+  if (imagenes.length > CF_MAX_IMAGENES ||
+      imagenes.some(i => !i || !/^image\/(jpeg|png|webp)$/.test(i.mime) || !i.datos)) {
+    return res.status(400).json({ error: 'Imágenes no soportadas',
+      detalle: 'Se pueden mandar hasta ' + CF_MAX_IMAGENES + ' imágenes JPG, PNG o WEBP.' });
+  }
+
+  /* Las imágenes van antes que el texto: así lo pide la ficha del modelo. */
+  const contenido = imagenes.length
+    ? imagenes.map(i => ({ type: 'image_url', image_url: { url: 'data:' + i.mime + ';base64,' + i.datos } }))
+        .concat([{ type: 'text', text: prompt }])
+    : prompt;
+
+  const cuerpo = {
+    model: modelo,
+    messages: [{ role: 'user', content: contenido }],
+    temperature: b.temperatura === undefined ? 0.2 : Number(b.temperatura),
+    max_completion_tokens: 4096,
+    /* Gemma viene razonando de fábrica y se gasta la respuesta pensando. */
+    chat_template_kwargs: { enable_thinking: false }
+  };
+
+  try {
+    const t0 = Date.now();
+    const pedir = () => fetch('https://api.cloudflare.com/client/v4/accounts/' + cuenta + '/ai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + clave },
+      body: JSON.stringify(cuerpo),
+      signal: AbortSignal.timeout(120000)
+    });
+
+    let r = await pedir();
+    let j = await r.json().catch(() => ({}));
+
+    /* Otro modelo puede no conocer el campo: se reintenta una vez sin eso. */
+    if (r.status === 400 && /chat_template|enable_thinking/i.test(JSON.stringify(j))) {
+      delete cuerpo.chat_template_kwargs;
+      r = await pedir();
+      j = await r.json().catch(() => ({}));
+    }
+    const ms = Date.now() - t0;
+
+    if (!r.ok) {
+      const e = (j.errors && j.errors[0]) || j.error || {};
+      const detalle = (typeof e === 'string' ? e : e.message) || ('HTTP ' + r.status);
+      /* El código a veces viene sólo adentro del texto: «4006: you have used…» */
+      const codigo = Number(e.code) || Number((/\b(\d{4,5}):/.exec(detalle) || [])[1]) || 0;
+      return res.status(r.status).json({
+        error: 'Cloudflare rechazó la consulta', detalle, modelo, ms,
+        falla: _fallaCloudflare(r.status, codigo)
+      });
+    }
+
+    const op = ((j.result || j).choices || [])[0] || {};
+    const texto = String((op.message && op.message.content) || '')
+      .replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (!texto) {
+      return res.status(502).json({
+        error: 'Cloudflare no devolvió texto', modelo, ms, falla: '',
+        detalle: op.finish_reason === 'length'
+          ? 'La IA se quedó sin lugar para la respuesta. Probá con un archivo más corto.'
+          : 'La IA contestó vacío. Probá de nuevo.'
+      });
+    }
+    res.json({ texto, modelo, ms });
+  } catch (e) {
+    const tardo = e.name === 'TimeoutError';
+    res.status(502).json({ error: 'No pude hablar con Cloudflare', modelo, falla: tardo ? 'saturada' : '',
+      detalle: tardo ? 'Cloudflare no contestó en dos minutos.' : e.message });
+  }
+});
+
+/* ==========================================================================
    DIAGNÓSTICO
    ========================================================================== */
 
