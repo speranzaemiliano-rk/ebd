@@ -1435,7 +1435,7 @@ Para que empiece a funcionar faltan tres cosas, y ninguna es código:
 Los comprobantes **recibidos** no tienen web service en ARCA: esos se siguen
 importando desde el archivo de Mis Comprobantes, en CSV o en Excel.
 
-## Alícuotas de ingresos brutos (ARBA y AGIP)
+## Alícuotas de ingresos brutos (ARBA, AGIP y Santa Fe)
 
 La alícuota de IIBB no depende del cliente sino de la **actividad**: el código
 NAIIB en ARBA —alineado al NAES—, el mismo NAES en AGIP. Y el porcentaje de cada
@@ -1449,6 +1449,25 @@ de la Ley Impositiva de la Ciudad.
 
 Ningún porcentaje está estimado: salen del archivo del organismo, y la pantalla
 guarda de dónde salieron.
+
+### Santa Fe
+
+Se elige arriba como **API — Provincia de Santa Fe** y se trae con un botón, para
+**2026** (hasta el período diciembre) o **2027** (desde enero). Son las 1.009
+actividades del nomenclador NAES. Tres diferencias con ARBA:
+
+- La provincia **no publica una tabla por código**: la ley fija la alícuota por la
+  descripción de la actividad. En **Notas** está el artículo que se aplicó en cada una.
+- **109 códigos vienen sin alícuota**, con la nota «A CONFIRMAR» y las opciones,
+  porque la ley no los define con claridad o el porcentaje depende de la operación.
+  Se buscan escribiendo **a confirmar**. Lo que se complete a mano no se borra al
+  traer la tabla del otro año.
+- Es una tabla **para consultar**: la ficha y la Liquidación todavía no tienen a
+  Santa Fe entre los impuestos del cliente.
+
+El detalle está en `datos/README.md`.
+
+### Cargar la tabla
 
 **Cargar la tabla** acepta tres formatos:
 

@@ -1808,6 +1808,7 @@ tbody tr:hover{background:#FAFAFC}
           <select id="selJurisAlic" class="pill">
             <option value="arba">ARBA — Provincia de Buenos Aires</option>
             <option value="agip">AGIP — Ciudad de Buenos Aires</option>
+            <option value="santafe">API — Provincia de Santa Fe</option>
           </select>
           <button class="btn sec chico" id="btnImportarAlic">Cargar la tabla</button>
           <button class="btn sec chico" id="btnNuevaFilaAlic">+ Actividad</button>
@@ -1816,11 +1817,12 @@ tbody tr:hover{background:#FAFAFC}
         </div>
         <div class="aviso info">
           <span>ℹ️</span>
-          <div>La alícuota de ingresos brutos depende de la <b>actividad</b> —el código NAIIB en ARBA, el mismo NAES en AGIP— y la fija cada año la <b>Ley Impositiva</b> de la jurisdicción.
+          <div>La alícuota de ingresos brutos depende de la <b>actividad</b> —el código NAIIB en ARBA, el NAES en AGIP y en Santa Fe— y la fija cada año la <b>Ley Impositiva</b> de la jurisdicción.
             Por eso la tabla no viene cargada de fábrica: la cargás una vez con el anexo oficial y de ahí en más el sistema saca la alícuota de cada cliente por su código, sin que la escribas cliente por cliente.
             <b>Cargar la tabla</b> toma el Excel del nomenclador, el texto pegado del anexo o un PDF leído con IA.</div>
         </div>
         <div id="avisoRolAlic"></div>
+        <div id="avisoJurisAlic"></div>
         <div class="grid g4" style="margin-bottom:4px">
           <div class="campo">
             <label>Vigencia</label>
@@ -1844,7 +1846,7 @@ tbody tr:hover{background:#FAFAFC}
           </div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 12px">
-          <input type="search" id="alicBuscar" class="pill" placeholder="Buscar por código o por actividad" style="flex:1;min-width:220px">
+          <input type="search" id="alicBuscar" class="pill" placeholder="Buscar por código, por actividad o por nota" style="flex:1;min-width:220px">
           <span class="ayuda" id="alicConteo"></span>
         </div>
         <div id="tablaAlicuotas"></div>
@@ -11547,9 +11549,13 @@ $("btnNuevaEscala").onclick = function(){
    admin), así que esto funciona sin tener que tocar las reglas de Firebase
    —que es justo lo que dejó la pantalla de Socios a medias—. */
 
+/* `enFicha` marca las que se tildan en la ficha del cliente y se liquidan.
+   Santa Fe por ahora es sólo la tabla para consultar: no se baja en la ficha
+   ni en la liquidación, así que no las hace más lentas. */
 var JURIS_ALIC = [
-  { clave:"arba", nombre:"ARBA — Provincia de Buenos Aires", corto:"ARBA" },
-  { clave:"agip", nombre:"AGIP — Ciudad de Buenos Aires",    corto:"AGIP" }
+  { clave:"arba",    nombre:"ARBA — Provincia de Buenos Aires", corto:"ARBA", enFicha:true },
+  { clave:"agip",    nombre:"AGIP — Ciudad de Buenos Aires",    corto:"AGIP", enFicha:true },
+  { clave:"santafe", nombre:"API — Provincia de Santa Fe",      corto:"Santa Fe" }
 ];
 function _cortoJuris(j){
   for (var i = 0; i < JURIS_ALIC.length; i++) if (JURIS_ALIC[i].clave === j) return JURIS_ALIC[i].corto;
@@ -11584,9 +11590,9 @@ function asegurarAlicuotas(juris){
   return _alicCargadas[juris];
 }
 
-/* Las dos juntas, sin que el error de una tumbe a la otra. */
+/* Las de la ficha juntas, sin que el error de una tumbe a la otra. */
 function asegurarTodasLasAlicuotas(){
-  return Promise.all(JURIS_ALIC.map(function(j){
+  return Promise.all(JURIS_ALIC.filter(function(j){ return j.enFicha; }).map(function(j){
     return asegurarAlicuotas(j.clave).catch(function(){ return null; });
   }));
 }
@@ -11761,8 +11767,23 @@ function origenAlicuota(ef, juris){
    actividades no se reescribe entera para cambiar un renglón. */
 var _alicEdit = {};
 
+/* Lo que hay que saber antes de usar la tabla de una provincia que no la
+   publica por código, como ARBA, sino por descripción de la actividad. */
+var AVISO_JURIS = {
+  santafe: "Santa Fe no publica una tabla por código: la ley fija la alícuota según la <b>descripción</b> de la actividad. " +
+    "Cada código lleva en <b>Notas</b> el artículo que se le aplicó. Los que la ley no define con claridad vienen <b>sin alícuota</b>: " +
+    "buscá <b>a confirmar</b> para verlos y escribí la que corresponda.<br>" +
+    "Las <b>pymes con domicilio fiscal en Santa Fe</b> pueden tener alícuotas más bajas por la estabilidad fiscal, y el <b>régimen simplificado</b> paga una cuota fija. " +
+    "Ninguno de los dos casos está en esta tabla. El impuesto mínimo tampoco: depende de la cantidad de empleados."
+};
+function pintarAvisoJuris(juris){
+  $("avisoJurisAlic").innerHTML = AVISO_JURIS[juris]
+    ? '<div class="aviso warn"><span>⚠️</span><div>' + AVISO_JURIS[juris] + "</div></div>" : "";
+}
+
 function renderAlicuotas(){
   var juris = $("selJurisAlic").value || "arba";
+  pintarAvisoJuris(juris);
   if (!alicuotasEnMemoria(juris)){
     $("tablaAlicuotas").innerHTML = '<div class="vacio"><div class="ico">⏳</div><div>Buscando la tabla…</div></div>';
     asegurarAlicuotas(juris).then(renderAlicuotas).catch(function(e){
@@ -11794,7 +11815,7 @@ function _alicCodigosVista(juris){
     if (!f) return false;                                   /* borrada sin guardar todavía */
     if (!q) return true;
     if (c.indexOf(q.replace(/\D/g, "")) === 0 && /\d/.test(q)) return true;
-    return _sinTildes(f.desc || "").toLowerCase().indexOf(q) !== -1;
+    return _sinTildes((f.desc || "") + " " + (f.notas || "")).toLowerCase().indexOf(q) !== -1;
   });
   out.sort();
   return out;
@@ -11810,6 +11831,18 @@ function textoTramos(f){
     if (t[0] === null || t[0] === undefined) return (i ? "más: " : "") + p;
     return "hasta " + pesosCorto(t[0]) + ": " + p;
   }).join(" · ");
+}
+
+/* Una nota larga (las de Santa Fe explican qué inciso se aplicó y las
+   excepciones) no se puede leer en un renglón: va en un cuadro de varios. */
+function _campoNotasAlic(cod, nota){
+  var est = "width:100%;padding:6px 9px;border:1px solid var(--borde);border-radius:6px";
+  if (nota.length <= 40){
+    return '<input type="text" data-cod="' + cod + '" data-campo="notas" value="' + esc(nota) +
+      '" placeholder="—" style="' + est.replace("width:100%;", "width:100%;min-width:140px;") + '">';
+  }
+  return '<textarea data-cod="' + cod + '" data-campo="notas" rows="' + Math.min(6, Math.ceil(nota.length / 48)) +
+    '" style="' + est + ';min-width:320px;font:inherit;font-size:12.5px;line-height:1.4;resize:vertical">' + esc(nota) + "</textarea>";
 }
 
 var ALIC_TOPE_VISTA = 300;
@@ -11859,14 +11892,13 @@ function pintarAlicuotas(){
         (f.minimo || "") + '" style="width:110px;' + est + '"></td>' +
       '<td style="text-align:center"><input type="checkbox" data-cod="' + cod + '" data-campo="exento"' +
         (f.exento ? " checked" : "") + "></td>" +
-      '<td><input type="text" data-cod="' + cod + '" data-campo="notas" value="' + esc(f.notas || "") +
-        '" placeholder="—" style="width:100%;min-width:140px;padding:6px 9px;border:1px solid var(--borde);border-radius:6px"></td>' +
+      "<td>" + _campoNotasAlic(cod, f.notas || "") + "</td>" +
       (puede ? '<td><button class="btn gris chico" onclick="borrarFilaAlic(\'' + cod + '\')">✕</button></td>' : "") +
       "</tr>";
   });
   $("tablaAlicuotas").innerHTML = html + "</tbody></table></div>";
 
-  Array.prototype.forEach.call($("tablaAlicuotas").querySelectorAll("input[data-cod]"), function(inp){
+  Array.prototype.forEach.call($("tablaAlicuotas").querySelectorAll("[data-cod]"), function(inp){
     if (!puede){ inp.disabled = true; return; }
     inp.onchange = function(){ _alicTomarInput(inp); };
   });
@@ -12196,11 +12228,11 @@ function abrirImportarAlicuotas(){
   _alicImport = [];
   abrirModal("Cargar la tabla de " + _cortoJuris(juris),
     (TABLAS_OFICIALES[juris]
-      ? '<div class="aviso ok"><span>⭐</span><div><b>Atajo:</b> la tabla oficial de ' +
-          esc(TABLAS_OFICIALES[juris].nombre) + ' ya viene con el sistema, con las ' +
-          esc(TABLAS_OFICIALES[juris].cuantas) + ' actividades del nomenclador y los tramos por facturación. ' +
-          '<button type="button" class="btn sec chico" id="iaOficial" style="margin-top:8px">Traer la tabla de ' +
-          esc(TABLAS_OFICIALES[juris].nombre) + "</button></div></div>"
+      ? '<div class="aviso ok"><span>⭐</span><div><b>Atajo:</b> ' + TABLAS_OFICIALES[juris].texto + "<br>" +
+          TABLAS_OFICIALES[juris].tablas.map(function(t, i){
+            return '<button type="button" class="btn sec chico ia-oficial" data-i="' + i + '" style="margin:8px 8px 0 0">Traer la tabla de ' +
+              esc(t.nombre) + "</button>";
+          }).join("") + "</div></div>"
       : "") +
     '<div class="aviso info"><span>ℹ️</span><div>O la cargás vos. La tabla sale del <b>anexo de alícuotas de la Ley Impositiva</b> o del <b>nomenclador</b> del organismo. ' +
       "Tres caminos: subir el <b>archivo del nomenclador</b> (el .xls de ARBA entra tal cual), <b>pegar el texto</b> del anexo, o subir un <b>PDF</b>. " +
@@ -12223,7 +12255,9 @@ function abrirImportarAlicuotas(){
       { texto:"Guardar en la tabla", accion:confirmarImportAlicuotas, id:"iaBtnGuardar" }
     ], "ancho");
   $("iaBtnGuardar").disabled = true;
-  if ($("iaOficial")) $("iaOficial").onclick = traerTablaOficial;
+  _botonesOficiales().forEach(function(b){
+    b.onclick = function(){ traerTablaOficial(parseInt(b.dataset.i, 10)); };
+  });
 }
 
 /* ---------- LA TABLA OFICIAL QUE VIENE CON EL SISTEMA ----------
@@ -12231,18 +12265,37 @@ function abrirImportarAlicuotas(){
    y guardado en el repositorio. Los porcentajes son los del archivo oficial, no
    una estimación: por eso queda anotada la fuente, para poder chequearlo.
    Cuando salga la ley del año que viene se baja el archivo nuevo de ARBA y se
-   carga con «Interpretar»: el sistema lo entiende igual. */
+   carga con «Interpretar»: el sistema lo entiende igual.
+   La de Santa Fe se armó distinto, porque la provincia no publica un archivo
+   por código: está explicado en datos/README.md. Vienen dos años porque los
+   porcentajes son los mismos pero cambian los topes de facturación. */
 var TABLAS_OFICIALES = {
-  arba: { archivo: "datos/alicuotas-arba-2026.json", nombre: "ARBA 2026", cuantas: "1.022" }
+  arba: {
+    texto: "la tabla oficial de ARBA 2026 ya viene con el sistema, con las 1.022 actividades del nomenclador y los tramos por facturación.",
+    tablas: [{ archivo: "datos/alicuotas-arba-2026.json", nombre: "ARBA 2026" }]
+  },
+  santafe: {
+    texto: "la tabla de Santa Fe ya viene con el sistema, con las 1.009 actividades del nomenclador NAES y lo que fija la Ley Impositiva. " +
+      "<b>2026</b> sirve hasta el período diciembre y <b>2027</b> desde enero: los porcentajes son los mismos, cambian los topes de facturación.",
+    tablas: [
+      { archivo: "datos/alicuotas-santafe-2026.json", nombre: "Santa Fe 2026" },
+      { archivo: "datos/alicuotas-santafe-2027.json", nombre: "Santa Fe 2027" }
+    ]
+  }
 };
 
-function traerTablaOficial(){
+function _botonesOficiales(){
+  return Array.prototype.slice.call(document.querySelectorAll(".ia-oficial"));
+}
+
+function traerTablaOficial(cual){
   var juris = $("selJurisAlic").value || "arba";
-  var t = TABLAS_OFICIALES[juris];
+  var t = ((TABLAS_OFICIALES[juris] || {}).tablas || [])[cual || 0];
   if (!t){ toast("Todavía no viene una tabla oficial para " + _cortoJuris(juris), "error"); return; }
 
-  $("iaOficial").disabled = true;
-  _iaEstado('<div class="aviso info"><span>⏳</span><div>Trayendo la tabla oficial de ' + esc(t.nombre) + "…</div></div>");
+  var trabar = function(si){ _botonesOficiales().forEach(function(b){ b.disabled = si; }); };
+  trabar(true);
+  _iaEstado('<div class="aviso info"><span>⏳</span><div>Trayendo la tabla de ' + esc(t.nombre) + "…</div></div>");
   fetch(t.archivo, { cache: "no-store" }).then(function(r){
     if (!r.ok) throw new Error("no la pude bajar (HTTP " + r.status + ")");
     return r.json();
@@ -12250,8 +12303,14 @@ function traerTablaOficial(){
     if (d.vigencia) $("alicVigencia").value = d.vigencia;
     if (d.fuente)   $("alicFuente").value   = d.fuente;
     if (d.minimo)   $("alicMinimo").value   = d.minimo;
+    if (d.general)  $("alicGeneral").value  = d.general;
+    var yaCargadas = alicFilas(juris);
     var filas = Object.keys(d.filas || {}).sort().map(function(cod){
       var f = d.filas[cod] || {};
+      /* Las que vienen "a confirmar" no traen alícuota: si alguien ya la
+         escribió, traer la tabla del año siguiente no se la borra. */
+      var antes = yaCargadas[cod];
+      if (f.alicuota === null && !f.exento && antes && (antes.alicuota || antes.exento)) f = antes;
       return {
         codigo: cod, desc: f.desc || "",
         alicuota: (f.alicuota === undefined ? null : f.alicuota),
@@ -12260,13 +12319,13 @@ function traerTablaOficial(){
         tramos: f.tramos || null
       };
     });
-    $("iaOficial").disabled = false;
+    trabar(false);
     _alicImport = _alicUnificar(filas);
     pintarPreviewAlicuotas();
   }).catch(function(e){
-    $("iaOficial").disabled = false;
-    _iaEstado('<div class="aviso bad"><span>⚠️</span><div>No pude traer la tabla oficial: ' +
-      esc(e.message || String(e)) + ". Podés cargarla igual con el archivo de ARBA o pegando el texto.</div></div>");
+    trabar(false);
+    _iaEstado('<div class="aviso bad"><span>⚠️</span><div>No pude traer la tabla: ' +
+      esc(e.message || String(e)) + ". Podés cargarla igual con el archivo del organismo o pegando el texto.</div></div>");
   });
 }
 $("btnImportarAlic").onclick = abrirImportarAlicuotas;
@@ -12429,14 +12488,18 @@ function pintarPreviewAlicuotas(){
   }
   _alicCompletarCabecera(filas);
 
-  var yaHay = alicFilas(juris), pisa = 0;
-  filas.forEach(function(f){ if (yaHay[f.codigo]) pisa++; });
+  var yaHay = alicFilas(juris), pisa = 0, sinAlic = 0;
+  filas.forEach(function(f){
+    if (yaHay[f.codigo]) pisa++;
+    if (f.alicuota == null && !f.exento) sinAlic++;
+  });
 
   _iaEstado('<div class="aviso ok"><span>✓</span><div>Interpreté <b>' + filas.length + "</b> actividad" +
     (filas.length === 1 ? "" : "es") +
     (filas._periodo ? " del período <b>" + esc(filas._periodo) + "</b> (el más nuevo del archivo)" : "") +
     (filas._repetidos ? " (" + filas._repetidos + " código/s repetido/s, quedó el último)" : "") +
     (pisa ? " · <b>" + pisa + "</b> ya estaban en la tabla y se van a actualizar" : "") +
+    (sinAlic ? " · <b>" + sinAlic + "</b> van sin alícuota, para completar a mano" : "") +
     ". Revisalas antes de guardar: lo que corrijas acá es lo que se guarda.</div></div>");
 
   var est = 'padding:5px 8px;border:1px solid var(--borde);border-radius:6px';
@@ -13877,7 +13940,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v100";
+var VERSION_APP = "v101";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
