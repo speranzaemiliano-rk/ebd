@@ -7934,6 +7934,7 @@ function postAlBackend(ruta, cuerpo){
              es del propio backend (falta la clave, o Railway caído). */
           if (datos.modelo) err.codigoIA = r.status;
           if (datos.falla !== undefined) err.fallaBackend = datos.falla;
+          err.sinClave = /^Falta la clave/.test(datos.error || "");
           throw err;
         }
         return datos;
@@ -7977,8 +7978,7 @@ function _fallaGemini(e){
 /* La primera frase tiene que alcanzar sola: en «Subir varios papeles» el
    mensaje se corta a los 120 caracteres. */
 var MENSAJES_GEMINI = {
-  saldo:    "La IA se quedó sin saldo. Se carga en aistudio.google.com/billing, con la cuenta de Google dueña de la clave. " +
-            "Hasta entonces no va a leer papeles ni contestar.",
+  saldo:    "La IA de Google se quedó sin saldo. La gratis se elige en Configuración → Asistente (IA).",
   limite:   "Se llegó al límite de consultas a la IA. Esperá un minuto y probá de nuevo; si sigue igual, " +
             "puede ser el límite del día.",
   saturada: "La IA de Google está saturada. No es tu archivo ni la clave: probá de nuevo en unos minutos."
@@ -8198,9 +8198,11 @@ function _tirasDe(fuente, ancho, alto){
    contra qué comparar, y se dice. */
 function _comprobarCifras(d, archivo){
   if (!d) return d;
-  if (!usaCloudflare(_geminiConf)) return d;
   var texto = _textoLeido.get(archivo);
-  if (texto === undefined){ d.deImagen = true; return d; }
+  if (texto === undefined){
+    if (usaCloudflare(_geminiConf)) d.deImagen = true;
+    return d;
+  }
 
   /* Como número y no como cadena, para que dé lo mismo 1.234,50 que 1234.5. */
   var numeros = (texto.match(/\d[\d.,]*/g) || []).map(function(t){
@@ -8490,6 +8492,7 @@ $("btnGuardarGemini").onclick = function(){
   ref("credenciales/__gemini").set(datos)
     .then(function(){
       _geminiConf = datos;
+      _iaCaida = "";
       $("cfgGeminiEstado").innerHTML = '<div class="aviso ok"><span>✓</span><div>' +
         "Guardado. Probalo con el botón de al lado.</div></div>";
     })
@@ -8507,6 +8510,7 @@ $("btnProbarGemini").onclick = function(){
   /* Al que no es administrador no se le cargan los datos en pantalla: probar
      con los casilleros vacíos le borraría la configuración que sí leyó. */
   if (esAdminRol()) _geminiConf = _confIADePantalla();
+  _iaCaida = "";
   if (usaCloudflare(_geminiConf)){ probarCloudflare(cont); return; }
 
   function seg(ms){ return (ms / 1000).toFixed(1).replace(".", ",") + " s"; }
@@ -10230,8 +10234,9 @@ function bloqueVepArchivo(clave, d){
       '<input type="file" accept="application/pdf,image/*" multiple id="lq_' + clave + '_file"' +
         ' onchange="leerPapelDeLiquidacion(\'' + clave + '\')">' +
     "</div>" +
-    '<div class="ayuda">Hasta 3 MB cada uno. <b>Podés elegir varios juntos</b>: la IA lee cada uno, lo manda ' +
-      "al impuesto que corresponda —aunque no sea éste— y completa el importe, el número y el vencimiento. " +
+    '<div class="ayuda">Hasta 3 MB cada uno. <b>Podés elegir varios juntos</b>: cada uno va al ' +
+      "impuesto que corresponda —aunque no sea éste— con su importe, su número y su vencimiento. " +
+      "El PDF bajado del organismo se lee solo; una foto o un escaneo necesita una IA. " +
       "El VEP queda con la liquidación; lo demás va a los papeles del cliente, en este mes.</div>" +
     '<div id="lqIA_' + clave + '" style="margin-top:8px"></div></div>';
 }
@@ -10688,12 +10693,12 @@ function verDeuda(id){
 }
 
 /* ---------- SUBIR Y LEER ----------
-   Con la misma lectura que los papeles del mes. Si la IA no contesta el renglón
+   Con la misma lectura que los papeles del mes. Si no se puede leer, el renglón
    queda igual, con el archivo adjunto y los datos para completar a mano. */
 function subirDeudas(clave, input){
   var files = Array.prototype.slice.call(input.files || []);
   input.value = "";
-  var mio = _liqActual, sinIA = null, hechos = [];
+  var mio = _liqActual, hechos = [];
   if (!files.length) return Promise.resolve();
   if (mio.leyendo){ toast("Esperá a que termine de leer los anteriores", "error"); return Promise.resolve(); }
   mio.leyendo = true;
@@ -10710,14 +10715,8 @@ function subirDeudas(clave, input){
       if (_liqActual !== mio) return;
       cartel("Leyendo " + (i + 1) + " de " + files.length + ": <b>" + esc(f.name) + "</b>…", "info", "⏳");
       return leerArchivoDe(f, 3).then(function(leido){
-        var leer = sinIA ? Promise.resolve({ _error: sinIA })
-          : conLimite(preguntarAGemini(_promptPapel(), f, 0), ESPERA_IA, "La IA")
-              .then(function(r){ return _comprobarCifras(jsonDeGemini(r) || {}, f); })
-              .catch(function(e){
-                /* Sin saldo, sin clave o sin cupo no tiene sentido preguntar por los demás. */
-                if (e && e.fallaIA && SIN_REINTENTO.indexOf(e.fallaIA) !== -1) sinIA = motivoDe(e);
-                return { _error: motivoDe(e) };
-              });
+        var leer = conLimite(leerPapelDeImpuesto(f), ESPERA_IA, "La IA")
+              .catch(function(e){ return { _error: motivoDe(e) }; });
         return leer.then(function(d){
           if (_liqActual === mio) hechos.push(agregarDeudaLeida(clave, leido, f.size, d));
         });
@@ -10761,7 +10760,14 @@ function agregarDeudaLeida(clave, leido, peso, d){
 
   if (tipo === "pago") avisos.push("Parece un comprobante de pago: si ya lo pagó, tildá «Ya está pagado».");
   if (["ddjj", "acuse"].indexOf(tipo) !== -1) avisos.push("Parece una declaración jurada, no un VEP.");
-  if (d._error) avisos.push("No pude leerlo (" + esc(d._error) + "): completá los datos a mano.");
+  if (d._error) avisos.push("No pude leerlo: " + esc(String(d._error).replace(/\.$/, "")) + ". Completá los datos a mano.");
+  ["importe", "nroVep", "vencimiento", "periodo", "organismo"].forEach(function(k){
+    var por = (d.duda || {})[k];
+    if (!por || d[k]) return;
+    avisos.push("<b>" + { importe:"Importe", nroVep:"Nº de VEP", vencimiento:"Vencimiento", periodo:"Período", organismo:"Organismo" }[k] +
+      " sin cargar:</b> " + esc(por) + ".");
+  });
+  if (d.sinIA && !d.organismo && !d.duda.organismo) avisos.push("El papel no dice claro de qué organismo es: fijate que sea de " + esc(_cortoImpuesto(clave)) + ".");
   if ((d.noFiguran || []).length) avisos.push("No encontré escrito en el papel: " + esc(d.noFiguran.join(", ")) + ". Completalo a mano.");
   if (d.deImagen && d.importe) avisos.push("Lo leí de una imagen: compará los números con el papel.");
 
@@ -11038,9 +11044,8 @@ function _lqLeerLote(clave, files){
 /* Un papel de la tanda: leerlo, decidir a qué impuesto va, guardarlo ahí y
    completar los casilleros de ESE bloque. */
 function _lqUnPapel(claveOrigen, f){
-  return conLimite(preguntarAGemini(_promptPapel(), f, 0), ESPERA_IA, "La IA")
-    .then(function(r){
-      var d = _comprobarCifras(jsonDeGemini(r) || {}, f);
+  return conLimite(leerPapelDeImpuesto(f), ESPERA_IA, "La IA")
+    .then(function(d){
       var destino = _lqDestinoDelPapel(claveOrigen, d);
       if (destino.error) return { nombre:f.name, estado:"no", texto:destino.error };
 
@@ -11071,7 +11076,7 @@ function _lqUnPapel(claveOrigen, f){
                  texto: nombreTipoArchivo(tipo) + " → " + corto +
                         (d.importe ? " · " + pesos(d.importe) : "") +
                         (d.importe && d.deImagen ? " (es una imagen: comparalo)" : "") +
-                        (d.noFiguran && d.noFiguran.length ? " · sin cargar: " + d.noFiguran.join(", ") : "") };
+                        (d.noFiguran && d.noFiguran.length ? " · sin cargar: " + d.noFiguran.join(", ") : "") + _faltaEnLaTanda(d, tipo) };
       });
     })
     .catch(function(e){
@@ -11089,6 +11094,18 @@ function _lqUnPapel(claveOrigen, f){
         })
         .catch(function(e2){ return { nombre:f.name, estado:"error", texto:motivoDe(e2) }; });
     });
+}
+
+/* Para el renglón de la tanda: qué no se pudo sacar, con el motivo si se sabe. */
+function _faltaEnLaTanda(d, tipo){
+  if (!d.sinIA || ["acuse", "ddjj", "ddjjiibb"].indexOf(tipo) !== -1) return "";
+  var out = [];
+  if (!d.importe) out.push("importe" + (d.duda.importe ? " (" + d.duda.importe + ")" : ""));
+  if (tipo === "vep" && !d.nroVep) out.push("Nº de VEP");
+  if (!d.vencimiento) out.push("vencimiento");
+  if (!d.periodo) out.push("mes sin confirmar");
+  if (!d.organismo) out.push("organismo sin confirmar");
+  return out.length ? " · a mano: " + out.join(", ") : "";
 }
 
 /* A qué impuesto va. El papel manda sobre el casillero donde se lo soltó,
@@ -11141,6 +11158,231 @@ function _lqLoteHTML(){
         }).join("") + "</ul>"
       : "") +
     "</div></div>";
+}
+
+/* ---------- LEER EL PAPEL SIN IA ----------
+   Un VEP o una boleta bajados de la página del organismo traen el texto adentro,
+   con cada dato al lado de su rótulo. Para eso no hace falta una IA: se busca el
+   rótulo y se toma lo que tiene pegado. No sale nada de la computadora.
+
+   Regla única: ante la duda, vacío. Dos valores distintos para el mismo rótulo
+   no se desempatan; queda escrito en `duda` el porqué y lo completa la persona.
+   La IA —si hay una que ande— sólo completa lo que acá no se encontró, nunca lo
+   que se encontró ni lo que quedó en duda.
+
+   Los rótulos salen de VEP publicados (ARCA) y del instructivo de e-SICOL
+   (AGIP). De ARBA y de la credencial del monotributo no hay un modelo público:
+   se leen si usan estos mismos rótulos, y si no, quedan a mano. */
+var _MESES_AR = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
+
+/* 84.317,65 — y también 84317,65, 84317.65 y $ 1.500. Lo que no es claramente
+   un importe devuelve null: un «1.234» sin signo pesos puede ser un código. */
+function _importeEscrito(t, conSigno){
+  t = t.replace(/[.,]+$/, "");
+  if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(t) || /^\d+,\d{1,2}$/.test(t)) return parseFloat(t.replace(/\./g, "").replace(",", "."));
+  if (/^\d{1,3}(,\d{3})+\.\d{2}$/.test(t) || /^\d+\.\d{2}$/.test(t)) return parseFloat(t.replace(/,/g, ""));
+  if (conSigno && (/^\d{1,3}(\.\d{3})+$/.test(t) || /^\d+$/.test(t))) return parseFloat(t.replace(/\./g, ""));
+  return null;
+}
+/* Los importes pegados al principio de `t`; corta en cuanto aparece otra cosa. */
+function _importesAlPrincipio(t){
+  var out = [], m, re = /^[\s:.]*(?:\(\s*\$\s*\)|EN PESOS)?[\s:]*(-?)\s*(\$?)\s*(-?)\s*(\d[\d.,]*)(?![\d\/%\-A-Z])/;
+  while ((m = t.match(re))){
+    var n = _importeEscrito(m[4], !!m[2]);
+    if (n === null) break;
+    out.push(m[1] || m[3] ? -n : n);
+    t = t.slice(m[0].length);
+  }
+  return out;
+}
+function _fechasAlPrincipio(t){
+  var m = t.match(/^[\s:.]*(?:EL\s+)?(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}))(?!\d)/);
+  if (!m) return [];
+  var a = +(m[1] || m[6]), me = +(m[2] || m[5]), d = +(m[3] || m[4]), f = new Date(a, me - 1, d);
+  if (a < 2000 || a > 2099 || f.getMonth() !== me - 1 || f.getDate() !== d) return [];
+  return [a + "-" + ("0" + me).slice(-2) + "-" + ("0" + d).slice(-2)];
+}
+function _periodosAlPrincipio(t){
+  t = t.replace(/^[\s:.]+/, "");
+  var m, a, me;
+  if ((m = t.match(/^(20\d{2})\s*[-\/ ]\s*(\d{1,2})(?![\d\/\-])/)))        { a = m[1]; me = +m[2]; }
+  else if ((m = t.match(/^(20\d{2})(\d{2})(?!\d)/)))                       { a = m[1]; me = +m[2]; }
+  else if ((m = t.match(/^(\d{1,2})\s*[-\/ ]\s*(20\d{2})(?![\d\/\-])/)))   { a = m[2]; me = +m[1]; }
+  else if ((m = t.match(/^([A-Z]+)\s*(?:DE\s+|[-\/]\s*)?(20\d{2})(?!\d)/))){ a = m[2]; me = _MESES_AR.indexOf(m[1]) + 1; }
+  return me >= 1 && me <= 12 ? [a + ("0" + me).slice(-2)] : [];
+}
+
+/* Todo lo que figura al lado de un rótulo, sin repetir. Si el renglón termina en
+   el rótulo se mira el de abajo, pero sólo si no tiene más que el dato. */
+function _alLadoDe(renglones, rotulo, tomar){
+  var vistos = [];
+  renglones.forEach(function(r, i){
+    var re = new RegExp(rotulo.source, "g"), m;
+    while ((m = re.exec(r))){
+      var resto = r.slice(re.lastIndex), v = tomar(resto);
+      if (!v.length && !resto.replace(/[\s:.$]/g, "") && renglones[i + 1] && !/[A-Z]{2}/.test(renglones[i + 1])) v = tomar(renglones[i + 1]);
+      v.forEach(function(x){ if (vistos.indexOf(x) === -1) vistos.push(x); });
+    }
+  });
+  return vistos;
+}
+
+function leerTextoDePapel(texto){
+  var L = String(texto || "").split("\n").map(function(r){
+    return _sinTildes(r).toUpperCase().replace(/\bN\s?[º°]\.?|\bNRO\.?|\bNUMERO\b/g, "NRO");
+  }).filter(Boolean);
+  var T = L.join("\n");
+  var d = { tipo:null, organismo:null, importe:null, nroVep:null, vencimiento:null, periodo:null, retenciones:null,
+            duda:{}, sinIA:true };
+
+  /* ---- qué es ---- */
+  if (/VOLANTE ELECTRONICO DE PAGO|\bNRO (DE )?VEP\b/.test(T)) d.tipo = "vep";
+  else if (/ACUSE DE (RECIBO|PRESENTACION)|CONSTANCIA DE PRESENTACION/.test(T)) d.tipo = "acuse";
+  else if (/CREDENCIAL (PARA EL|DE) PAGO/.test(T)) d.tipo = "credencial";
+  else if (/\bBOLETA\b|VOLANTE DE PAGO|FORMULARIO 5223/.test(T)) d.tipo = "boleta";
+  else if (/DECLARACION JURADA|\bDDJJ\b/.test(T)) d.tipo = "ddjj";
+
+  /* ---- de quién ---- */
+  var DE = { arca:/\bARCA\b|\bAFIP\b|ADMINISTRACION FEDERAL DE INGRESOS|RECAUDACION Y CONTROL ADUANERO/,
+             arba:/\bARBA\b|AGENCIA DE RECAUDACION DE LA PROVINCIA DE BUENOS AIRES/,
+             agip:/\bAGIP\b|ADMINISTRACION GUBERNAMENTAL DE INGRESOS|\bE-?SICOL\b/,
+             municipal:/\bMUNICIPALIDAD\b|\bMUNICIPIO DE\b/ };
+  function quienes(t){ return Object.keys(DE).filter(function(k){ return DE[k].test(t); }); }
+  var recauda = (T.match(/ORGANISMO RECAUDADOR\s*:?\s*([^\n]*)/) || [])[1];
+  var q = recauda !== undefined ? quienes(recauda)
+        : quienes(T.replace(/\bVEP (AFIP|ARCA)\b|\S*(WWW\.|HTTPS?:|\.GO[BV]\.)\S*/g, ""));
+  if (q.length === 1) d.organismo = q[0];
+  else if (recauda) d.duda.organismo = "el organismo recaudador dice «" + recauda.trim() + "»";
+  else if (q.length) d.duda.organismo = "nombra a más de un organismo";
+
+  /* ---- los datos ---- */
+  function uno(clave, valores, mostrar, que){
+    if (valores.length === 1) d[clave] = valores[0];
+    else if (valores.length) d.duda[clave] = "trae más de " + que + ": " + valores.map(mostrar).join(" y ");
+  }
+  function fecha(f){ return f.split("-").reverse().join("/"); }
+
+  uno("importe", _alLadoDe(L,
+    /TOTAL (?:IMPORTE )?A (?:PAGAR|INGRESAR|ABONAR)|(?:IMPORTE|MONTO|SALDO) A (?:PAGAR|INGRESAR|ABONAR)(?:\s*\/\s*SALDO A FAVOR)?|\bA PAGAR\b/,
+    _importesAlPrincipio), pesos, "un importe a pagar");
+  if (d.importe !== null && d.importe <= 0){
+    d.duda.importe = d.importe < 0 ? "da saldo a favor: " + pesos(-d.importe) : "dice " + pesos(0);
+    d.importe = null;
+  }
+  uno("vencimiento", _alLadoDe(L, /\bVENC(?:IMIENTO|E)?\b\.?|\bVTO\b\.?/, _fechasAlPrincipio), fecha, "un vencimiento");
+  if (!/BIMESTR/.test(T))
+    uno("periodo", _alLadoDe(L, /\bPERIODO(?: FISCAL)?(?: A PAGAR)?\b|\bANTICIPO\b/, _periodosAlPrincipio), periodoLargo, "un período");
+  else d.duda.periodo = "es bimestral";
+
+  function numero(re){ return function(t){ var m = t.match(re); return m ? [m[1]] : []; }; }
+  var veps = _alLadoDe(L, /\bNRO (?:DE )?VEP(?: CONSOLIDADO| AFIP| ARCA)?\b|\bVEP NRO\b/, numero(/^[\s:.]*(\d{6,12})(?!\d)/));
+  if (veps.length) uno("nroVep", veps, String, "un número de VEP");
+  else if (d.tipo === "boleta" || d.organismo === "municipal")
+    uno("nroVep", _alLadoDe(L, /\bNRO (?:DE )?(?:COMPROBANTE|BOLETA|LIQUIDACION)\b/, numero(/^[\s:.]*(\d[\d\-]{3,19})(?![\d\/])/)), String, "un número");
+
+  /* ---- lo que parece claro y no lo es ---- */
+  /* Dos vencimientos casi siempre son dos importes, aunque el segundo no diga
+     «a pagar»: elegir cuál se paga no le toca al sistema. */
+  if (d.importe !== null && (d.duda.vencimiento || /\b(2DO|2°|2º|SEGUNDO) (VENC|VTO)/.test(T))){
+    d.duda.importe = "trae dos vencimientos: fijate cuál importe corresponde";
+    d.importe = null;
+  }
+  var expira = _alLadoDe(L, /DIA DE EXPIRACION/, _fechasAlPrincipio)[0];
+  if (expira && !d.vencimiento && !d.duda.vencimiento){
+    d.expira = expira;
+    d.duda.vencimiento = "el VEP expira el " + fecha(expira) + ", que no es el vencimiento del impuesto";
+  }
+  /* El casillero de ARCA es el del monotributo. Un VEP de IVA también es de ARCA. */
+  if (d.organismo === "arca" && d.tipo === "vep" && !/MONOTRIB|PEQUE.OS CONTRIB|SIMPLIFICAD/.test(T)){
+    var otro = T.match(/\bIVA\b|GANANCIAS|AUTONOMOS|BIENES PERSONALES|SEG\. ?SOCIAL|SEGURIDAD SOCIAL/);
+    if (otro){ d.duda.importe = "es un VEP de otro impuesto (" + otro[0] + "), no de Monotributo"; d.importe = null; d.nroVep = null; d.duda.nroVep = "es de otro impuesto"; }
+  }
+  /* Varios VEP en un mismo archivo: no hay un dato que sea «el» del papel. */
+  if (veps.length > 1){
+    ["importe", "nroVep", "vencimiento", "periodo"].forEach(function(k){ d[k] = null; delete d.duda[k]; });
+    d.duda.importe = "el archivo trae " + veps.length + " VEP juntos: subilos por separado";
+  }
+  return d;
+}
+
+function _algoLeyo(d){
+  return ["tipo", "organismo", "importe", "nroVep", "vencimiento", "periodo"].some(function(k){ return d[k]; });
+}
+
+/* null si no hay texto (una foto, un escaneo) o si no se reconoció nada. */
+function leerPapelSinIA(archivo){
+  if (!(archivo.type === "application/pdf" || /\.pdf$/i.test(archivo.name || ""))) return Promise.resolve(null);
+  return _prepararPdf(archivo).then(function(r){
+    if (!r.texto) return null;
+    if (!r.imagenes.length) _textoLeido.set(archivo, r.texto);
+    var d = leerTextoDePapel(r.texto);
+    return _algoLeyo(d) ? d : null;
+  }).catch(function(){ return null; });
+}
+
+/* Lo que valdría la pena preguntarle a la IA: lo que no apareció y tampoco quedó
+   en duda. Un acuse no tiene importe ni número, y no se lo va a inventar. */
+function _paraLaIA(d){
+  var quiere = ["organismo", "periodo"];
+  if (d.tipo !== "acuse") quiere.push("importe");
+  if (d.tipo === "vep" || d.tipo === null) quiere.push("nroVep");
+  if (d.tipo === "ddjj" && d.organismo !== "arca") quiere.push("retenciones");
+  return quiere.filter(function(k){ return !d[k] && !d.duda[k]; });
+}
+
+/* Por qué no hay IA, una vez que se supo: sin saldo o sin clave va a contestar lo
+   mismo en cada papel, y preguntarle demora. Se olvida al guardar la configuración. */
+var _iaCaida = "";
+
+/* La lectura de un papel de impuestos, la misma para el del mes, los adeudados y
+   la tanda: primero sola, y la IA para lo que falte. */
+function leerPapelDeImpuesto(archivo, alReintentar){
+  return leerPapelSinIA(archivo).then(function(d){
+    if (d && !_paraLaIA(d).length) return d;
+
+    function sinIA(e){
+      if (d) return d;
+      if (e && !_iaCaida) throw e;
+      var pdf = archivo.type === "application/pdf" || /\.pdf$/i.test(archivo.name || "");
+      var err = new Error(_iaCaida === "cupo" ? MENSAJES_CLOUDFLARE.cupo : _textoLeido.get(archivo) !== undefined ? "No reconocí los datos en el papel."
+        : (pdf ? "Es un escaneo" : "Es una foto") + ": no trae texto para leer.");
+      err.sinIA = true;
+      throw err;
+    }
+    if (_iaCaida) return sinIA();
+
+    return preguntarAGemini(_promptPapel(), archivo, 0, alReintentar).then(function(txt){
+      var ia = _comprobarCifras(jsonDeGemini(txt) || {}, archivo);
+      if (!d) return ia;
+      ["tipo", "organismo", "importe", "nroVep", "vencimiento", "periodo", "retenciones"].forEach(function(k){
+        if (!d[k] && !d.duda[k] && ia[k]) d[k] = ia[k];
+      });
+      d.noFiguran = (ia.noFiguran || []).filter(function(r){
+        var cv = CAMPOS_VEP.filter(function(x){ return x.rotulo === r; })[0];
+        return cv && !d[cv.dato] && !d.duda[cv.dato];
+      });
+      return d;
+    }).catch(function(e){
+      if (["saldo", "clave"].indexOf(e && e.fallaIA) !== -1 || (e && e.sinClave) ||
+          /^Falta configurar/.test((e && e.message) || "")) _iaCaida = "si";
+      /* El cupo gratis sí vuelve solo: se deja de insistir un rato, no para siempre. */
+      if (e && e.fallaIA === "cupo"){ _iaCaida = "cupo"; setTimeout(function(){ _iaCaida = ""; }, 600000); }
+      return sinIA(e);
+    });
+  });
+}
+
+/* Lo que queda en blanco en un bloque, con el motivo cuando se sabe. */
+function _faltaCompletar(clave, d){
+  d = d || {};
+  return CAMPOS_VEP.filter(function(cv){
+    if (cv.dato === "retenciones" || (cv.dato === "nroVep" && !_traeNroDeVep(clave))) return false;
+    var el = $("lq_" + clave + "_" + cv.campo);
+    return el && !String(el.value || "").trim();
+  }).map(function(cv){
+    var por = (d.duda || {})[cv.dato];
+    return "<b>" + cv.rotulo + "</b>" + (por ? " (" + esc(por) + ")" : "");
+  });
 }
 
 /* Lo que se le pide a la IA de un papel de impuestos. En una sola función
@@ -11204,16 +11446,13 @@ function leerPapelDeLiquidacion(clave, reintento){
     }).catch(function(e){ toast(explicarError(e), "error"); throw e; });
   }
 
-  var prompt = _promptPapel();
-
-  preguntarAGemini(prompt, f, 0, function(intento, segundos, falla){
+  leerPapelDeImpuesto(f, function(intento, segundos, falla){
     _lqReloj();   /* el reintento escribe su propio cartel */
     est.innerHTML = '<div class="aviso warn"><span>⏳</span><div>' +
       (falla === "limite" ? "Se llegó al límite de consultas a la IA. " : "La IA está saturada en este momento. ") +
       "Reintento " + intento + " de " + ESPERAS_GEMINI.length + ", en " + segundos + " segundos…</div></div>";
-  }).then(function(r){
+  }).then(function(d){
     _lqReloj();
-    var d = _comprobarCifras(jsonDeGemini(r), f);
     _papelLeido[clave] = d;
 
     var no = papelNoVa(clave, corto, d);
@@ -11222,7 +11461,7 @@ function leerPapelDeLiquidacion(clave, reintento){
         '<div style="margin-top:8px"><a href="#" onclick="cargarPapelIgual(\'' + clave +
         '\');return false;">Cargarlo igual</a> · ' +
         '<a href="#" onclick="descartarPapel(\'' + clave + '\');return false;">Elegir otro archivo</a></div>' +
-        '<div class="ayuda" style="margin-top:6px">La IA puede equivocarse: si sabés que el papel está bien, ' +
+        '<div class="ayuda" style="margin-top:6px">Si sabés que el papel está bien, ' +
         "cargalo igual.</div></div></div>";
       return;
     }
@@ -11251,30 +11490,23 @@ function leerPapelDeLiquidacion(clave, reintento){
        pero el importe sigue vacío, y eso hay que decirlo con todas las letras.
        Pasó de verdad: una boleta municipal archivada y el mes diciendo «falta»
        durante semanas. */
-    var montoEl = $("lq_" + clave + "_monto");
-    var sinImporte = montoEl && !String(montoEl.value || "").trim();
-    est.innerHTML = '<div class="aviso ' + (sinImporte ? "bad" : "warn") + '"><span>' +
-      (sinImporte ? "🚫" : "⚠️") + "</span><div>" +
-      (falla === "saldo"
-        ? "<b>La IA se quedó sin saldo.</b> No es tu archivo. Hay que cargar crédito en " +
-          '<a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">Google AI Studio → Billing</a>, ' +
-          "con la cuenta de Google dueña de la clave, o elegir la IA gratis en <b>Configuración → Asistente (IA)</b>."
-        : falla
-        ? "<b>" + esc(e.message) + "</b>" +
-          (SIN_REINTENTO.indexOf(falla) === -1 ? " Lo intenté " + (ESPERAS_GEMINI.length + 1) + " veces." : "")
-        : "No pude leerlo: " + esc(e.message || String(e))) +
-      " <b>No pude revisar que sea de " + esc(corto) + " y de este período</b>, así que lo dejé adjunto sin verificar. " +
-      (sinImporte
-        ? '<div style="margin-top:8px"><b>El papel quedó guardado, pero el importe sigue vacío.</b> ' +
-          "Escribilo a mano acá arriba y apretá <b>Guardar</b>, o el mes va a seguir diciendo «falta».</div>"
-        : "") +
-      '<div style="margin-top:8px"><a href="#" onclick="leerPapelDeLiquidacion(\'' + clave + '\',true);return false;">Probar de nuevo</a></div>' +
-      (falla === "saturada" ? '<div class="ayuda" style="margin-top:6px">Si sigue pasando, en <b>Configuración → Asistente (IA)</b> ' +
-        "podés cambiar de IA o de modelo.</div>" : "") +
-      (falla && e.original ? '<div class="ayuda" style="margin-top:6px">' + e.quien + " dijo: " + esc(e.original) + "</div>" : "") +
+    var faltan = _faltaCompletar(clave);
+    est.innerHTML = '<div class="aviso ' + (faltan.length ? "bad" : "warn") + '"><span>' +
+      (faltan.length ? "✍️" : "⚠️") + "</span><div><b>" + esc(String(e.message || e).replace(/\.$/, "")) + ".</b> Quedó guardado, pero sin revisar: " +
+      "fijate que sea de " + esc(corto) + " y de este mes. " +
+      (faltan.length ? "Completá a mano " + _enLista(faltan) + " y apretá <b>Guardar</b>." : "") +
+      (e.sinIA && !_esPdfConTexto(f)
+        ? '<div class="ayuda" style="margin-top:6px">Si bajás el PDF de la página del organismo, lo leo solo.</div>' : "") +
+      (falla && SIN_REINTENTO.indexOf(falla) === -1
+        ? '<div style="margin-top:8px"><a href="#" onclick="leerPapelDeLiquidacion(\'' + clave + '\',true);return false;">Probar de nuevo</a></div>' : "") +
       "</div></div>";
   });
 
+}
+
+function _esPdfConTexto(f){ return _textoLeido.get(f) !== undefined; }
+function _enLista(xs){
+  return xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " y " + xs[xs.length - 1];
 }
 
 /* ---------- ¿ESTE PAPEL VA EN ESTE CASILLERO? ----------
@@ -11377,11 +11609,23 @@ function _avisoPapelLeido(clave, corto, d){
     html += '<div class="aviso warn"><span>🔎</span><div>Lo leí de una imagen, no de texto: ' +
       "<b>compará los números con el papel</b>.</div></div>";
   }
+  /* Leído sin IA, o a medias: lo que quedó en blanco se dice con nombre y motivo. */
+  if (d.sinIA){
+    var faltan = d.tipo === "acuse" ? [] : _faltaCompletar(clave, d), sinRevisar = [];
+    if (!d.organismo) sinRevisar.push("que sea de " + esc(corto));
+    if (!d.periodo) sinRevisar.push("que sea de " + esc(periodoLargo(_liqActual.periodo)));
+    if (faltan.length || sinRevisar.length){
+      html += '<div class="aviso warn"><span>✍️</span><div>' +
+        (faltan.length ? "Completá a mano " + _enLista(faltan) + "." : "") +
+        (sinRevisar.length ? (faltan.length ? "<br>" : "") + "El papel no lo dice claro: fijate " + sinRevisar.join(" y ") + "." : "") +
+        "</div></div>";
+    }
+  }
   html += '<div class="aviso ' + (completados.length ? "ok" : "info") + '"><span>' +
     (completados.length ? "✓" : "ℹ️") + "</span><div>" +
     (completados.length
       ? "Completé del papel y <b>lo guardé</b> — " + esc(completados.join(" · "))
-      : "Del papel no saqué ningún dato nuevo" + (distintos.length ? "" : ": cargalos a mano")) +
+      : "Del papel no saqué ningún dato nuevo" + (distintos.length || d.sinIA ? "" : ": cargalos a mano")) +
     (distintos.length ? distintos.join("") : "") +
     "</div></div>";
   return html;
@@ -14914,7 +15158,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v103";
+var VERSION_APP = "v104";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
