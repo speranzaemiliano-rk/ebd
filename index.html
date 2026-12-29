@@ -819,6 +819,18 @@ tbody tr:hover{background:#FAFAFC}
    cliente era lo único de la tabla que no acusaba recibo del toque. */
 .lnk-cliente:active{opacity:.55}
 
+/* El CUIT al lado del nombre, en Liquidación. Es un botón porque tocarlo lo
+   copia, así que se tiene que leer entero y no partirse en dos renglones. */
+.cuit-cli{
+  display:inline-flex;align-items:center;gap:7px;padding:3px 0;white-space:nowrap;
+  font-size:13px;font-weight:400;letter-spacing:0;color:var(--gris);
+  background:none;border:none;cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.cuit-cli:hover{color:var(--azul-link)}
+.cuit-cli:active{opacity:.55}
+.modal-head h3 .cuit-cli{display:flex;margin-top:5px;font-size:17px;color:var(--texto)}
+.modal-head h3 .cuit-cli:hover{color:var(--azul-link)}
+
 /* ---------- BOTÓN FLOTANTE DEL ASISTENTE ----------
    Va con el logo del estudio y no con un ícono genérico: el asistente contesta
    sobre ESTOS clientes, no es un chat cualquiera pegado encima.
@@ -1020,8 +1032,8 @@ tbody tr:hover{background:#FAFAFC}
 .celda-deuda{font-size:12px;color:var(--amar);white-space:nowrap}
 /* En el celular la celda es un renglón «rótulo — importe»: lo adeudado va abajo. */
 @media(max-width:640px){
-  td:has(> .celda-deuda){flex-wrap:wrap}
-  td > .celda-deuda{flex:1 0 100%;text-align:right}
+  td:has(> .celda-deuda),td:has(> .celda-cuit){flex-wrap:wrap}
+  td > .celda-deuda,td > .celda-cuit{flex:1 0 100%;text-align:right}
 }
 
 /* En la grilla de todos los clientes: una línea entre columna y columna, y
@@ -9771,7 +9783,8 @@ function pintarFilasLiquidacion(){
 
     var fila = '<tr><td><button class="lnk-cliente" onclick="abrirCliente(\'' + id + '\',\'liquidaciones\')" title="Entrar al cliente"><b>' +
       esc(c.razonSocial) + "</b></button>" +
-      (c.categoriaActual ? ' <span class="cat-chip" style="width:22px;height:22px;font-size:12px;vertical-align:middle">' + c.categoriaActual + "</span>" : "") + "</td>";
+      (c.categoriaActual ? ' <span class="cat-chip" style="width:22px;height:22px;font-size:12px;vertical-align:middle">' + c.categoriaActual + "</span>" : "") +
+      (cuitPelado(c.cuit) ? '<div class="celda-cuit">' + btnCuitDe(id) + "</div>" : "") + "</td>";
 
     IMPUESTOS.forEach(function(i){
       if (!(c.impuestos && c.impuestos[i.clave])){
@@ -10089,6 +10102,18 @@ function copiarCuitDe(clienteId){
          de antes sin mirar. */
       toast("No pude copiar el CUIT solo. Es " + cuit + " — copialo del renglón de arriba.", "error");
     });
+}
+
+/* ---------- EL CUIT, AL LADO DEL NOMBRE ----------
+   En la grilla de Liquidación y arriba de todo al abrir un cliente. Se muestra
+   con guiones, que es como se lee, y al tocarlo se copia sin ellos, que es
+   como lo piden los sitios. Sin CUIT cargado no se dibuja nada. */
+function btnCuitDe(clienteId){
+  var c = ESTADO.clientes[clienteId] || {};
+  if (!cuitPelado(c.cuit)) return "";
+  return '<button type="button" class="cuit-cli" title="Copiar el CUIT sin guiones"' +
+    ' onclick="copiarCuitDe(\'' + clienteId + '\')">CUIT ' + esc(formatCuit(c.cuit)) +
+    ' <span aria-hidden="true">📋</span></button>';
 }
 
 function bloqueEnteDeLaLiquidacion(clienteId, periodo, clave){
@@ -11830,6 +11855,9 @@ function editarLiquidacion(clienteId, periodo){
       : [{ texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
          { texto:"Guardar", accion:function(){ guardarLiquidacion(clienteId, periodo); } }],
     "ancho");
+  /* Va en el título y no en el cuerpo: es de quién es la liquidación. El modal
+     que se abra después pisa el título entero, así que no queda colgado. */
+  $("modalTitulo").insertAdjacentHTML("beforeend", btnCuitDe(clienteId));
 
   if (soloMirar) _bloquearCamposDelModal(); else repasarDeudas();
 
@@ -15158,7 +15186,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v104";
+var VERSION_APP = "v105";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
