@@ -1004,6 +1004,26 @@ tbody tr:hover{background:#FAFAFC}
   [id^="lqEnteCaja_"] .aviso .crece{flex:1 1 calc(100% - 40px);min-width:0}
 }
 
+/* Lo adeudado de meses anteriores, al pie de cada impuesto: mismo recuadro, con
+   una línea del color del impuesto que lo separa de lo del mes. */
+.deudas{border-top:2px dashed var(--imp);margin:6px 0 16px;padding-top:16px}
+.deudas-tit{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:16px;font-weight:600;margin-bottom:12px}
+.deuda{border:1px solid var(--pelo);border-radius:12px;padding:14px 14px 10px;margin-bottom:12px}
+.deuda .campo{margin-bottom:10px}
+.deuda.pagada .grid{opacity:.5}
+.deuda-pie,.deudas-pie{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.deuda-pie .check{margin-left:auto;padding:4px 0}
+.deuda-nombre{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.deuda .aviso{margin:10px 0 4px}
+.deudas label.btn{display:inline-block;cursor:pointer;margin:0}
+.deudas label.btn input{display:none}
+.celda-deuda{font-size:12px;color:var(--amar);white-space:nowrap}
+/* En el celular la celda es un renglón «rótulo — importe»: lo adeudado va abajo. */
+@media(max-width:640px){
+  td:has(> .celda-deuda){flex-wrap:wrap}
+  td > .celda-deuda{flex:1 0 100%;text-align:right}
+}
+
 /* En la grilla de todos los clientes: una línea entre columna y columna, y
    arriba de cada impuesto su color. Las columnas 2 a 5 son los impuestos y la
    6 es el total. En el celular no corre: ahí cada fila es una tarjeta. */
@@ -3850,7 +3870,8 @@ function _pintarLiqDelMes(per, filas){
     if (!e.pedidos)                sub = "nada que liquidar este mes";
     else if (e.sinCargar.length)   sub = "falta " + e.sinCargar.map(_cortoImpuesto).join(", ");
     else                           sub = e.pedidos + (e.pedidos === 1 ? " impuesto cargado" : " impuestos cargados") +
-                                         (e.total ? " · " + pesos(e.total) : "");
+                                         (e.delMes ? " · " + pesos(e.delMes) : "");
+    if (e.deuda) sub += " · + " + pesos(e.deuda) + " adeudado de antes";
     /* Por qué está tachado, que no es lo mismo en los tres casos. */
     var porque = f.enviado ? "El mail del mes ya salió"
                : (f.solo && e.pedidos ? "Ya están todos los importes cargados"
@@ -5738,7 +5759,7 @@ function _contextoAsistente(){
     }
     if (imp.length) partes.push("liquida " + imp.join(", "));
     var liq = liqDe(id, hoy);
-    if (!totalLiq(c, liq)) partes.push("SIN LIQUIDAR " + periodoLargo(hoy));
+    if (!totalDelMes(c, liq)) partes.push("SIN LIQUIDAR " + periodoLargo(hoy));
     lineas.push(partes.join("; ") + ".");
   });
 
@@ -6600,7 +6621,8 @@ function enviarPapelesDelMes(clienteId, periodo){
   conLimite(ref("archivos/" + clienteId).once("value"), ESPERA_INDICE, "La lista de papeles")
     .then(function(s){
     var g = papelesPorMes(clienteId, s.val() || {}).filter(function(x){ return x.periodo === periodo; })[0];
-    var items = (g && g.items) || [];
+    /* Y los VEP de meses anteriores que se le reclaman en éste. */
+    var items = ((g && g.items) || []).concat(papelesAdeudados(clienteId, periodo));
 
     /* Sin papeles el mail sale igual: casi siempre hay algo que decir —lo
        facturado del mes, una observación— y quedarse sin mandar nada porque
@@ -6908,9 +6930,11 @@ function _resumenComprobantesDelMes(clienteId, periodo){
    no decir nada. */
 function _situacionDeDeuda(clienteId, periodo){
   var liq = (ESTADO.liquidaciones[clienteId] || {})[periodo] || {};
-  var dice = [];
-  if (liq.sinDeudaArca) dice.push("No registra deuda de monotributo.");
-  if (liq.sinDeudaIibb) dice.push("No registra deuda de ingresos brutos.");
+  var dice = [], debe = {};
+  /* Con un VEP viejo sin pagar en el mismo correo, la frase sería mentira. */
+  deudasDe(ESTADO.clientes[clienteId], liq).forEach(function(d){ debe[d.impuesto] = true; });
+  if (liq.sinDeudaArca && !debe.arca) dice.push("No registra deuda de monotributo.");
+  if (liq.sinDeudaIibb && !debe.arba && !debe.agip) dice.push("No registra deuda de ingresos brutos.");
   return dice.length ? dice.join("\n") + "\n\n" : "";
 }
 
@@ -7234,7 +7258,7 @@ function vistaLiquidacionesCliente(id, c){
     var liq = liqDe(id, p), tot = totalLiq(c, liq);
     html += "<tr><td>" + periodoLargo(p) + "</td>";
     cols.forEach(function(i){
-      html += celdaImpuestoLiqHTML(celdaImpuestoLiq(c, liq, i.clave));
+      html += celdaConDeuda(c, liq, i.clave);
     });
     /* El contador de VEP y el estado salen de _estadoLiqDe, el mismo que usa la
        grilla mensual: antes se recalculaban acá a mano y las dos pantallas
@@ -9490,6 +9514,10 @@ function liqDe(clienteId, periodo){
    celda de la grilla hace lo mismo —muestra «unificado» y no el importe— y las
    dos pantallas tienen que decir el mismo número. */
 function totalLiq(cli, liq){
+  /* Lo del mes más lo adeudado de meses anteriores que se cargó en éste. */
+  return deudasConImporte(cli, liq).reduce(function(s, d){ return s + d.monto; }, totalDelMes(cli, liq));
+}
+function totalDelMes(cli, liq){
   var s = 0;
   IMPUESTOS.forEach(function(i){
     if (i.clave === "arba" && unificadoArba(cli)) return;
@@ -9574,7 +9602,17 @@ function celdaImpuestoLiq(c, liq, clave){
   return { tipo:"falta", texto:"falta", falta:true };
 }
 
-/* El HTML de esa celda, para las dos tablas. */
+/* El HTML de esa celda, para las dos tablas. Lo adeudado va en su propio
+   renglón: mezclado con el importe del mes no se sabría qué es cada cosa. */
+function celdaConDeuda(c, liq, clave){
+  var suya = deudasDe(c, liq).filter(function(d){ return d.impuesto === clave; });
+  var html = celdaImpuestoLiqHTML(celdaImpuestoLiq(c, liq, clave));
+  if (!suya.length) return html;
+  var suma = sumaDeudas(c, liq, clave);
+  var meses = suya.map(function(d){ return periodoLargo(d.periodo); }).join(", ");
+  return html.replace(/<\/td>$/, '<div class="celda-deuda" title="Adeudado de ' + esc(meses) + '">' +
+    (suma ? "+ " + pesos(suma) + " adeudado" : "adeudado sin importe") + "</div></td>");
+}
 function celdaImpuestoLiqHTML(info){
   if (info.tipo === "monto") return '<td class="num">' + pesos(info.monto) + "</td>";
   if (info.badge)
@@ -9601,10 +9639,14 @@ function _estadoLiqDe(id, periodo){
     if (info.falta) sinCargar.push(i.clave);
     if ((liq[i.clave] || {}).vep || (liq[i.clave] || {}).vepArchivo) veps++;
   });
-  var tot = totalLiq(c, liq);
+  /* El estado habla del mes: con sólo una deuda vieja cargada, al mes le sigue
+     faltando lo suyo. Salvo que no haya nada que esperar de él. */
+  var delMes = totalDelMes(c, liq), deuda = sumaDeudas(c, liq);
   return {
-    c: c, liq: liq, total: tot, veps: veps, pedidos: pedidos, sinCargar: sinCargar,
-    estado: liq.enviado ? "enviado" : (liq.completada ? "completa" : (tot ? "listo" : "pendiente"))
+    c: c, liq: liq, total: totalLiq(c, liq), delMes: delMes, deuda: deuda, conDeuda: deudasDe(c, liq).length > 0,
+    veps: veps, pedidos: pedidos, sinCargar: sinCargar,
+    estado: liq.enviado ? "enviado" : (liq.completada ? "completa"
+          : (delMes || (deuda && !sinCargar.length) ? "listo" : "pendiente"))
   };
 }
 
@@ -9640,7 +9682,9 @@ function renderLiquidacion(){
         IMPUESTOS.map(function(i){
           return '<option value="' + i.clave + '"' + (FILTROS_LIQ.falta === i.clave ? " selected" : "") +
             ">Le falta " + esc(i.corto) + "</option>";
-        }).join("") + "</select></th>" +
+        }).join("") +
+        '<option value="deuda"' + (FILTROS_LIQ.falta === "deuda" ? " selected" : "") + ">Con adeudado de antes</option>" +
+      "</select></th>" +
       "<th></th>" +
       '<th><select class="f-liq" data-filtro="vep">' +
         '<option value="">Todos</option>' +
@@ -9683,7 +9727,8 @@ function pintarFilasLiquidacion(){
     if (F.cliente && !empiezaCon(d.c.razonSocial || "", F.cliente)) return false;
     if (F.estado && d.estado !== F.estado) return false;
     if (F.falta === "alguno" && !d.sinCargar.length) return false;
-    if (F.falta && F.falta !== "alguno" && d.sinCargar.indexOf(F.falta) === -1) return false;
+    if (F.falta === "deuda" && !d.conDeuda) return false;
+    if (F.falta && F.falta !== "alguno" && F.falta !== "deuda" && d.sinCargar.indexOf(F.falta) === -1) return false;
     if (F.vep === "completos" && !(d.pedidos && d.veps >= d.pedidos)) return false;
     if (F.vep === "faltan" && d.veps >= d.pedidos) return false;
     return true;
@@ -9715,6 +9760,7 @@ function pintarFilasLiquidacion(){
   }
 
   var totales = { arca:0, arba:0, agip:0, municipal:0, general:0 };
+  var deudas  = { arca:0, arba:0, agip:0, municipal:0 };
   var html = ids.map(function(id){
     var d = datos[id], c = d.c, liq = d.liq;
     totales.general += d.total;
@@ -9729,7 +9775,8 @@ function pintarFilasLiquidacion(){
       } else {
         var info = celdaImpuestoLiq(c, liq, i.clave);
         if (info.tipo === "monto") totales[i.clave] += info.monto;
-        fila += celdaImpuestoLiqHTML(info);
+        deudas[i.clave] += sumaDeudas(c, liq, i.clave);
+        fila += celdaConDeuda(c, liq, i.clave);
       }
     });
 
@@ -9742,7 +9789,8 @@ function pintarFilasLiquidacion(){
   }).join("");
 
   html += '<tr style="background:var(--fondo)"><td><b>Totales</b></td>' +
-    IMPUESTOS.map(function(i){ return '<td class="num"><b>' + pesos(totales[i.clave]) + "</b></td>"; }).join("") +
+    IMPUESTOS.map(function(i){ return '<td class="num"><b>' + pesos(totales[i.clave]) + "</b>" +
+      (deudas[i.clave] ? '<div class="celda-deuda">+ ' + pesos(deudas[i.clave]) + " adeudado</div>" : "") + "</td>"; }).join("") +
     '<td class="num"><b>' + pesos(totales.general) + "</b></td><td colspan=3></td></tr>";
 
   cuerpo.innerHTML = html;
@@ -10276,6 +10324,569 @@ function guardarPapelDeImpuesto(clave, file, tipo){
   });
 }
 
+/* ==========================================================================
+   LO ADEUDADO DE PERÍODOS ANTERIORES
+
+   Un cliente que debe septiembre y octubre paga en diciembre tres VEP: el del
+   mes y dos viejos. El bloque de cada impuesto tenía lugar para uno solo, así
+   que los viejos iban al lugar del mes —y lo pisaban— o quedaban afuera del
+   aviso.
+
+   Viven en `liquidaciones/<cliente>/<mes>/adeudados/<id>`, adentro del mes en
+   el que se le RECLAMAN al cliente y no del mes que deben. A propósito:
+   - el importe original del mes viejo no se toca: el VEP que se saca después
+     trae intereses y es otro número;
+   - una deuda está en un solo mes a la vez. Si sigue impaga se TRAE al mes
+     siguiente (se mueve, no se copia), y así no hay forma de sumarla dos veces.
+
+   Van aparte del nodo del impuesto porque «Recalcular cuotas» y Guardar
+   escriben ese nodo entero y se las llevarían puestas.
+
+   El archivo va con los papeles del cliente, archivado en el mes que debe.
+
+   Nada de esto se graba hasta apretar Guardar.
+   ========================================================================== */
+
+/* Las impagas de los impuestos que el cliente tiene tildados, de la más vieja a
+   la más nueva. ⚠️ Es el único filtro: el total de la pantalla, el aviso y los
+   papeles que se mandan salen de acá, para que digan siempre lo mismo.
+
+   El Unificado y el exento SÍ cuentan: esas marcas hablan de la cuota de hoy,
+   y lo que se debe de antes tiene su propio VEP. */
+function deudasDe(c, liq){
+  var todas = (liq || {}).adeudados || {};
+  function orden(d){ return IMPUESTOS.map(function(i){ return i.clave; }).indexOf(d.impuesto); }
+  return Object.keys(todas).map(function(id){ return Object.assign({}, todas[id], { id: id }); })
+    .filter(function(d){ return !d.pagado && c && c.impuestos && c.impuestos[d.impuesto]; })
+    .sort(function(a, b){
+      return String(a.periodo).localeCompare(String(b.periodo)) || orden(a) - orden(b) || a.id.localeCompare(b.id);
+    });
+}
+function deudasConImporte(c, liq){
+  return deudasDe(c, liq).filter(function(d){ return d.monto > 0; });
+}
+function sumaDeudas(c, liq, clave){
+  return deudasConImporte(c, liq).reduce(function(s, d){
+    return s + (!clave || d.impuesto === clave ? d.monto : 0);
+  }, 0);
+}
+
+/* Los archivos de lo adeudado, para mandarlos junto con los del mes. */
+function papelesAdeudados(clienteId, periodo){
+  var c = ESTADO.clientes[clienteId] || {}, out = [];
+  deudasDe(c, liqDe(clienteId, periodo)).forEach(function(d){
+    var etiqueta = "Adeudado de " + periodoLargo(d.periodo) + " · " + _cortoImpuesto(d.impuesto);
+    var delMes = d.delMes && _vepDe(clienteId, d.periodo, d.impuesto);
+    if (d.archivo) out.push({ origen:"archivo", id:d.archivo, nombre:d.archivoNombre || "VEP.pdf", etiqueta:etiqueta });
+    else if (delMes && delMes.contenido)
+      out.push({ origen:"liq", nombre:delMes.nombre || "VEP.pdf", etiqueta:etiqueta, contenido:delMes.contenido });
+  });
+  return out;
+}
+
+/* ---------- MIENTRAS LA LIQUIDACIÓN ESTÁ ABIERTA ----------
+   id -> el renglón. Los campos con guion bajo son de la pantalla y no se graban:
+   _cambio (hay que escribirlo), _nuevo, _quitar, _desde (mes del que se trajo),
+   _leido (archivo todavía sin subir) y _avisos (lo que dijo la lectura). */
+var _deudas = {};
+var _vepAnterior = {};   /* clave -> papel viejo que quedó en el lugar del mes */
+
+function abrirDeudas(liq){
+  _deudas = {};
+  _vepAnterior = {};
+  var g = (liq || {}).adeudados || {};
+  Object.keys(g).forEach(function(id){ _deudas[id] = Object.assign({}, g[id], { id: id }); });
+}
+function _deudasDelBloque(clave){
+  return Object.keys(_deudas).map(function(k){ return _deudas[k]; })
+    .filter(function(d){ return d.impuesto === clave; });
+}
+function _deudasImpagas(){
+  return Object.keys(_deudas).map(function(k){ return _deudas[k]; })
+    .filter(function(d){ return !d._quitar && !d.pagado; });
+}
+
+/* Las que quedaron sin pagar en otras liquidaciones de este cliente. Las que ya
+   se trajeron en este cuadro no vuelven a ofrecerse. */
+function _deudasDeOtrosMeses(clave){
+  var id = _liqActual.clienteId, out = [];
+  Object.keys(ESTADO.liquidaciones[id] || {}).sort().forEach(function(mes){
+    if (mes === _liqActual.periodo) return;
+    var g = ESTADO.liquidaciones[id][mes].adeudados || {};
+    Object.keys(g).forEach(function(k){
+      if (g[k].pagado || _deudas[k] || (clave && g[k].impuesto !== clave)) return;
+      out.push(Object.assign({}, g[k], { id: k, mes: mes }));
+    });
+  });
+  return out;
+}
+
+function _soloNumero(v){ return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
+
+/* ¿Ese número de VEP ya está? Devuelve dónde, o "". */
+function _dondeEstaElVep(nro, menosId){
+  var n = _soloNumero(nro), donde = "";
+  if (!n) return "";
+  IMPUESTOS.forEach(function(i){
+    var el = $("lq_" + i.clave + "_vep");
+    if (el && _soloNumero(el.value) === n) donde = "es el VEP de este mes en " + i.corto;
+  });
+  _deudasImpagas().forEach(function(d){
+    if (d.id !== menosId && _soloNumero(d.vep) === n)
+      donde = "ya está entre los adeudados de " + _cortoImpuesto(d.impuesto);
+  });
+  if (!donde) _deudasDeOtrosMeses().forEach(function(d){
+    if (_soloNumero(d.vep) === n) donde = "ya está como adeudado en la liquidación de " + periodoLargo(d.mes);
+  });
+  return donde;
+}
+
+function bloqueDeudas(clave){
+  return '<div class="deudas" id="ddCaja_' + clave + '">' + _htmlDeudas(clave) + "</div>";
+}
+
+function _htmlDeudas(clave){
+  var puede = puedeEscribir(), muni = clave === "municipal";
+  var filas = _deudasDelBloque(clave);
+  var otras = puede ? _deudasDeOtrosMeses(clave).filter(function(d){ return d.mes < _liqActual.periodo; }) : [];
+  if (!puede && !filas.length) return "";
+
+  return '<div class="deudas-tit">Adeudado de períodos anteriores <span id="ddTot_' + clave + '">' +
+      _txtTotalDeudas(clave) + "</span></div>" +
+    (clave === "arba" && unificadoArba(_liqActual.c)
+      ? '<div class="ayuda" style="margin-bottom:10px">Es Monotributo Unificado: acá va sólo lo que deba de antes de ' +
+        "entrar al régimen. Se suma aparte de la cuota.</div>" : "") +
+    filas.map(_filaDeuda).join("") +
+    otras.map(function(d){
+      return '<div class="aviso warn"><span>🕒</span><div class="crece">Quedó sin pagar en la liquidación de ' +
+        periodoLargo(d.mes) + ": <b>" + esc(periodoLargo(d.periodo)) + "</b>" + (d.monto ? ", " + pesos(d.monto) : "") + ". " +
+        '<a href="#" onclick="traerDeuda(\'' + d.mes + "','" + d.id + '\');return false;">Traerlo a este mes</a></div></div>';
+    }).join("") +
+    (puede
+      ? '<div class="deudas-pie">' +
+          '<label class="btn sec chico">📎 Subir ' + (muni ? "boletas adeudadas" : "VEP adeudados") +
+            '<input type="file" accept="application/pdf,image/*" multiple id="ddFile_' + clave + '"' +
+              ' onchange="subirDeudas(\'' + clave + '\',this)"></label>' +
+          '<button type="button" class="btn gris chico" onclick="deudaAMano(\'' + clave + '\')">+ Cargar a mano</button>' +
+        "</div>" +
+        '<div class="ayuda" style="margin-top:8px">Podés elegir varios juntos. Se suman al total y salen en el aviso, ' +
+          "cada uno con su mes. Se guardan al apretar <b>Guardar</b>.</div>" : "") +
+    '<div id="ddIA_' + clave + '"></div>';
+}
+
+function _filaDeuda(d){
+  var id = d.id, puede = puedeEscribir();
+  if (d._quitar){
+    return '<div class="deuda"><span class="ayuda">Se quita al guardar: <b>' +
+      esc(periodoLargo(d.periodo) || "sin mes") + "</b>" + (d.monto ? ", " + pesos(d.monto) : "") + "</span> " +
+      '<a href="#" onclick="deshacerQuitarDeuda(\'' + id + '\');return false;">Deshacer</a></div>';
+  }
+  function campo(rotulo, tipo, clave, valor, extra){
+    return '<div class="campo"><label>' + rotulo + "</label>" +
+      '<input type="' + tipo + '" id="dd_' + id + "_" + clave + '" value="' + esc(valor || "") + '"' + (extra || "") +
+      ' oninput="cambiarDeuda(\'' + id + "','" + clave + '\',this.value)"></div>';
+  }
+  var nombre = d._leido ? d._leido.nombre
+             : (d.archivo ? d.archivoNombre || "VEP.pdf"
+             : (d.delMes ? "El archivo del VEP de " + periodoLargo(d.periodo) : ""));
+
+  return '<div class="deuda' + (d.pagado ? " pagada" : "") + '" id="dd_' + id + '">' +
+    '<div class="grid g4">' +
+      campo("Período que debe", "month", "periodo", d.periodo ? periodoAMonthInput(d.periodo) : "",
+            ' max="' + periodoAMonthInput(periodoAnterior(_liqActual.periodo)) + '"') +
+      campo("Importe a pagar", "number", "monto", d.monto || "", ' step="0.01"') +
+      campo("Nº de VEP", "text", "vep", d.vep) +
+      campo("Vence el", "date", "vencimiento", d.vencimiento) +
+    "</div>" +
+    '<div class="deuda-pie">' +
+      (nombre
+        ? '<button type="button" class="btn-icono" title="Ver" onclick="verDeuda(\'' + id + '\')">📄</button>' +
+          '<span class="mono deuda-nombre">' + esc(nombre) + "</span>"
+        : (puede
+          ? '<label class="btn gris chico">📎 Adjuntar<input type="file" accept="application/pdf,image/*"' +
+            ' onchange="adjuntarADeuda(\'' + id + '\',this)"></label>'
+          : '<span class="ayuda">Sin archivo</span>')) +
+      '<label class="check"><input type="checkbox" id="dd_' + id + '_pagado"' + (d.pagado ? " checked" : "") +
+        ' onchange="cambiarDeuda(\'' + id + "','pagado',this.checked)\"> Ya está pagado</label>" +
+      (puede
+        ? '<button type="button" class="btn-icono" title="' +
+          (d._desde ? "Dejarlo en " + periodoLargo(d._desde) : "Quitar") + '" onclick="quitarDeuda(\'' + id + '\')">🗑️</button>'
+        : "") +
+    "</div>" +
+    '<div id="ddAv_' + id + '">' + _avisosDeDeuda(d) + "</div></div>";
+}
+
+/* Lo que hay que mirar de un renglón. Se recalcula con cada tecla. */
+function _avisosDeDeuda(d){
+  if (!puedeEscribir()) return "";
+  var per = _liqActual.periodo, corto = _cortoImpuesto(d.impuesto), out = (d._avisos || []).slice();
+
+  if (!d.periodo) out.push("<b>Falta elegir de qué mes es.</b>");
+  else if (d.periodo >= per) out.push("<b>Tiene que ser de un mes anterior a " + periodoLargo(per) + ".</b> Lo de este mes va arriba.");
+  if (d.pagado) return _cajaAvisos(out);
+  if (!d.monto) out.push("Sin importe no se suma ni sale en el aviso.");
+
+  var donde = _dondeEstaElVep(d.vep, d.id);
+  if (donde) out.push("<b>VEP repetido:</b> ese número " + esc(donde) + ".");
+
+  if (d.periodo && d.periodo < per){
+    var igual = _deudasImpagas().some(function(x){
+      return x.id !== d.id && x.impuesto === d.impuesto && x.periodo === d.periodo;
+    });
+    if (igual && !donde) out.push("Hay otro de " + periodoLargo(d.periodo) + " en " + esc(corto) +
+      ": <b>se suman los dos</b>. Si es el mismo vuelto a sacar, quitá el viejo.");
+
+    var enOtro = _deudasDeOtrosMeses(d.impuesto).filter(function(x){ return x.periodo === d.periodo; })[0];
+    if (enOtro && !donde) out.push("Ese mes ya figura como adeudado en la liquidación de " + periodoLargo(enOtro.mes) +
+      ". Si es la misma deuda, traela de ahí y quitá ésta.");
+
+    /* El mes viejo puede tener su propia liquidación. Su importe queda en su
+       mes; acá se suma sólo este renglón. */
+    var liqV = liqDe(_liqActual.clienteId, d.periodo), v = liqV[d.impuesto] || {};
+    if (liqV.completada) out.push("La liquidación de " + periodoLargo(d.periodo) + " está marcada como <b>completada</b>: fijate que no esté ya pagado.");
+    else if (v.sinBoleta && !v.monto) out.push("En " + periodoLargo(d.periodo) + " está marcado «no hay boleta» de " + esc(corto) + ".");
+    var falta = (!d.monto && v.monto) || (!d.vep && v.vep) || (!d.vencimiento && v.vencimiento) ||
+                (!d.archivo && !d._leido && !d.delMes && (v.vepArchivo || {}).contenido);
+    if (falta) out.push("En la liquidación de " + periodoLargo(d.periodo) + " ya está cargado" +
+      (v.monto ? " <b>" + pesos(v.monto) + "</b>" : "") + (v.vep ? ", VEP Nº " + esc(v.vep) : "") + ". " +
+      '<a href="#" onclick="usarDatosDelMesViejo(\'' + d.id + '\');return false;">Usar esos datos</a>');
+  }
+  return _cajaAvisos(out);
+}
+function _cajaAvisos(out){
+  return out.length ? '<div class="aviso warn"><span>⚠️</span><div>' + out.join("<br>") + "</div></div>" : "";
+}
+
+function _txtTotalDeudas(clave){
+  var s = _deudasDelBloque(clave).reduce(function(t, d){
+    return t + (!d._quitar && !d.pagado && d.monto > 0 ? d.monto : 0);
+  }, 0);
+  return s ? '<span class="badge b-amar">' + pesos(s) + "</span>" : "";
+}
+
+function pintarDeudas(clave){
+  var caja = $("ddCaja_" + clave);
+  if (!caja) return;
+  var est = $("ddIA_" + clave), cartel = est ? est.innerHTML : "";
+  caja.innerHTML = _htmlDeudas(clave);
+  if ($("ddIA_" + clave)) $("ddIA_" + clave).innerHTML = cartel;
+  repasarDeudas();
+}
+
+/* Los avisos se miran entre sí —un número repetido, un mes repetido—, así que
+   se repasan todos juntos. Los campos no se tocan: no se pierde el cursor. */
+function repasarDeudas(){
+  Object.keys(_deudas).forEach(function(id){
+    var el = $("ddAv_" + id);
+    if (el) el.innerHTML = _avisosDeDeuda(_deudas[id]);
+  });
+  IMPUESTOS.forEach(function(i){
+    if ($("ddTot_" + i.clave)) $("ddTot_" + i.clave).innerHTML = _txtTotalDeudas(i.clave);
+  });
+  avisarSiSeContradice();
+}
+
+/* «No hay deuda» tildado y un VEP viejo sin pagar no pueden ser verdad los dos. */
+function avisarSiSeContradice(){
+  function deben(claves){
+    return claves.filter(function(k){
+      return $("ddCaja_" + k) && _deudasImpagas().some(function(d){ return d.impuesto === k; });
+    }).map(_cortoImpuesto);
+  }
+  function tildado(id){ return !!($(id) || {}).checked; }
+  var out = [], arca = deben(["arca"]), iibb = deben(["arba", "agip"]);
+  if (tildado("lqSinDeudaArca") && arca.length) out.push(["Monotributo", arca]);
+  if (tildado("lqSinDeudaIibb") && iibb.length) out.push(["Ingresos Brutos", iibb]);
+  if ($("lqAvisoDeuda")) $("lqAvisoDeuda").innerHTML = out.length
+    ? '<div class="aviso bad"><span>⚠️</span><div>' + out.map(function(x){
+        return "Tildaste «No hay deuda de <b>" + x[0] + "</b>» y arriba hay adeudado sin pagar de <b>" + x[1].join(" y ") + "</b>.";
+      }).join("<br>") + "<br>Destildalo, o marcá esos VEP como pagados. Mientras tanto, esa frase no sale en el mail.</div></div>" : "";
+  var todas = deben(IMPUESTOS.map(function(i){ return i.clave; }));
+  if ($("lqAvisoCompleta")) $("lqAvisoCompleta").innerHTML = tildado("lqCompletada") && todas.length
+    ? '<div class="aviso warn"><span>⚠️</span><div>Todavía queda adeudado sin pagar de <b>' + todas.join(", ") + "</b>.</div></div>" : "";
+}
+
+function cambiarDeuda(id, campo, valor){
+  var d = _deudas[id];
+  if (!d) return;
+  if (campo === "periodo") valor = valor ? valor.replace("-", "") : "";
+  if (campo === "monto") valor = parseFloat(valor) || 0;
+  /* El archivo prestado es el del mes viejo: si cambia el mes, ya no es ése. */
+  if (campo === "periodo" && d.delMes && valor !== d.periodo) d.delMes = false;
+  d[campo] = valor;
+  d._cambio = true;
+  _modalSucio = true;
+  if (campo === "pagado"){
+    d.pagadoEl = valor ? new Date().toISOString().slice(0, 10) : "";
+    pintarDeudas(d.impuesto);
+  } else repasarDeudas();
+}
+
+function _nuevaDeuda(datos){
+  var id = ref("liquidaciones/" + _liqActual.clienteId + "/" + _liqActual.periodo + "/adeudados").push().key;
+  _deudas[id] = Object.assign({ id:id, periodo:"", monto:0, vep:"", vencimiento:"", pagado:false,
+                                cargado:new Date().toISOString(), _nuevo:true, _cambio:true }, datos);
+  _modalSucio = true;
+  return _deudas[id];
+}
+function deudaAMano(clave){
+  var d = _nuevaDeuda({ impuesto: clave });
+  pintarDeudas(clave);
+  if ($("dd_" + d.id + "_periodo")) $("dd_" + d.id + "_periodo").focus();
+}
+function quitarDeuda(id){
+  var d = _deudas[id];
+  if (!d) return;
+  /* Nueva o traída de otro mes: todavía no se grabó nada, alcanza con soltarla. */
+  if (d._nuevo || d._desde) delete _deudas[id]; else d._quitar = true;
+  _modalSucio = true;
+  pintarDeudas(d.impuesto);
+}
+function deshacerQuitarDeuda(id){
+  if (!_deudas[id]) return;
+  _deudas[id]._quitar = false;
+  pintarDeudas(_deudas[id].impuesto);
+}
+function traerDeuda(mes, id){
+  var g = ((ESTADO.liquidaciones[_liqActual.clienteId] || {})[mes] || {}).adeudados || {};
+  if (!g[id]) return;
+  _deudas[id] = Object.assign({}, g[id], { id:id, _desde:mes, _cambio:true });
+  _modalSucio = true;
+  pintarDeudas(g[id].impuesto);
+}
+function usarDatosDelMesViejo(id){
+  var d = _deudas[id];
+  if (!d) return;
+  var v = liqDe(_liqActual.clienteId, d.periodo)[d.impuesto] || {};
+  if (!d.monto) d.monto = v.monto || 0;
+  if (!d.vep) d.vep = v.vep || "";
+  if (!d.vencimiento) d.vencimiento = v.vencimiento || "";
+  if (!d.archivo && !d._leido && (v.vepArchivo || {}).contenido) d.delMes = true;
+  d._cambio = true;
+  _modalSucio = true;
+  pintarDeudas(d.impuesto);
+}
+function adjuntarADeuda(id, input){
+  leerArchivo(input, 3).then(function(leido){
+    var d = _deudas[id];
+    if (!leido || !d) return;
+    d._leido = leido; d._peso = input.files[0].size; d._cambio = true;
+    _modalSucio = true;
+    pintarDeudas(d.impuesto);
+  }).catch(function(e){ toast(explicarError(e), "error"); });
+}
+function verDeuda(id){
+  var d = _deudas[id];
+  if (!d) return;
+  if (d._leido){
+    var w = window.open("");
+    if (!w){ toast("El navegador bloqueó la ventana nueva", "error"); return; }
+    w.document.write("<title>" + esc(d._leido.nombre) + "</title>" +
+      '<iframe src="' + d._leido.contenido + '" style="border:0;width:100%;height:100%;position:fixed;inset:0"></iframe>');
+  } else if (d.archivo) verArchivo(_liqActual.clienteId, d.archivo);
+  else if (d.delMes) verVepGuardado(_liqActual.clienteId, d.periodo, d.impuesto);
+}
+
+/* ---------- SUBIR Y LEER ----------
+   Con la misma lectura que los papeles del mes. Si la IA no contesta el renglón
+   queda igual, con el archivo adjunto y los datos para completar a mano. */
+function subirDeudas(clave, input){
+  var files = Array.prototype.slice.call(input.files || []);
+  input.value = "";
+  var mio = _liqActual, sinIA = null, hechos = [];
+  if (!files.length) return Promise.resolve();
+  if (mio.leyendo){ toast("Esperá a que termine de leer los anteriores", "error"); return Promise.resolve(); }
+  mio.leyendo = true;
+  _modalSucio = true;
+
+  function cartel(texto, clase, ico){
+    var est = $("ddIA_" + clave);
+    if (est && _liqActual === mio)
+      est.innerHTML = '<div class="aviso ' + clase + '" style="margin-top:12px"><span>' + ico + "</span><div>" + texto + "</div></div>";
+  }
+  var cadena = Promise.resolve();
+  files.forEach(function(f, i){
+    cadena = cadena.then(function(){
+      if (_liqActual !== mio) return;
+      cartel("Leyendo " + (i + 1) + " de " + files.length + ": <b>" + esc(f.name) + "</b>…", "info", "⏳");
+      return leerArchivoDe(f, 3).then(function(leido){
+        var leer = sinIA ? Promise.resolve({ _error: sinIA })
+          : conLimite(preguntarAGemini(_promptPapel(), f, 0), ESPERA_IA, "La IA")
+              .then(function(r){ return _comprobarCifras(jsonDeGemini(r) || {}, f); })
+              .catch(function(e){
+                /* Sin saldo, sin clave o sin cupo no tiene sentido preguntar por los demás. */
+                if (e && e.fallaIA && SIN_REINTENTO.indexOf(e.fallaIA) !== -1) sinIA = motivoDe(e);
+                return { _error: motivoDe(e) };
+              });
+        return leer.then(function(d){
+          if (_liqActual === mio) hechos.push(agregarDeudaLeida(clave, leido, f.size, d));
+        });
+      }).catch(function(e){ hechos.push({ ok:false, texto: esc(explicarError(e)) }); });
+    });
+  });
+  return cadena.then(function(){
+    mio.leyendo = false;
+    if (_liqActual !== mio) return;
+    var mal = hechos.filter(function(h){ return !h.ok; }).length;
+    cartel(hechos.map(function(h){ return (h.ok ? "✓ " : "🚫 ") + h.texto; }).join("<br>") +
+      "<br>Revisalos y apretá <b>Guardar</b>.", mal ? "warn" : "ok", mal ? "⚠️" : "✓");
+  });
+}
+
+/* De lo leído al renglón. El papel manda sobre el casillero donde se lo soltó,
+   igual que en los papeles del mes. Devuelve qué pasó, para el cartel. */
+function agregarDeudaLeida(clave, leido, peso, d){
+  var per = _liqActual.periodo, destino = clave, avisos = [];
+  var org = d.organismo, nombre = "<b>" + esc(leido.nombre) + "</b>";
+
+  if (org && org !== clave && IMPUESTOS.some(function(i){ return i.clave === org; })){
+    if ($("ddCaja_" + org)){
+      destino = org;
+      avisos.push("Lo subiste en " + esc(_cortoImpuesto(clave)) + ", pero el papel es de " + esc(_cortoImpuesto(org)) + ".");
+    } else avisos.push("El papel dice ser de " + esc(_cortoImpuesto(org)) + ", que este cliente no tiene cargado.");
+  }
+
+  var periodo = /^\d{4}(0[1-9]|1[0-2])$/.test(String(d.periodo || "")) ? String(d.periodo) : "";
+  if (periodo >= per){
+    avisos.push("El papel dice ser de " + periodoLargo(periodo) + ", que no es anterior. Si es de este mes, va arriba.");
+    periodo = "";
+  }
+  /* Una declaración jurada trae su propio número, que no es el de un VEP. */
+  var tipo = String(d.tipo || "").toLowerCase().trim();
+  var conNumero = !tipo || ["vep", "pago", "boleta"].indexOf(tipo) !== -1;
+  var nro = conNumero && d.nroVep ? String(d.nroVep) : "";
+
+  var donde = _dondeEstaElVep(nro);
+  if (donde) return { ok:false, texto: nombre + ": no lo agregué, " + esc(donde) + "." };
+
+  if (tipo === "pago") avisos.push("Parece un comprobante de pago: si ya lo pagó, tildá «Ya está pagado».");
+  if (["ddjj", "acuse"].indexOf(tipo) !== -1) avisos.push("Parece una declaración jurada, no un VEP.");
+  if (d._error) avisos.push("No pude leerlo (" + esc(d._error) + "): completá los datos a mano.");
+  if ((d.noFiguran || []).length) avisos.push("No encontré escrito en el papel: " + esc(d.noFiguran.join(", ")) + ". Completalo a mano.");
+  if (d.deImagen && d.importe) avisos.push("Lo leí de una imagen: compará los números con el papel.");
+
+  var x = _nuevaDeuda({ impuesto: destino, periodo: periodo, monto: parseFloat(d.importe) || 0, vep: nro,
+    vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(d.vencimiento || "") ? d.vencimiento : "",
+    _leido: leido, _peso: peso, _avisos: avisos });
+  pintarDeudas(destino);
+  return { ok:true, id: x.id, texto: nombre + ": " + esc(_cortoImpuesto(destino)) +
+    (periodo ? ", " + periodoLargo(periodo) : ", falta el mes") + (x.monto ? ", " + pesos(x.monto) : ", falta el importe") };
+}
+
+/* ---------- UN VEP VIEJO SUBIDO EN EL LUGAR DEL MES ----------
+   Se sigue aceptando —a veces es ése el que se paga este mes—, pero ya no pisa:
+   si el mes tiene su VEP, el viejo va a los adeudados. Y si llega primero el
+   viejo y después el del mes, el viejo deja el lugar. */
+function _tieneVepDelMes(clave){
+  return !!(_vepsDelModal[clave] || _soloNumero(($("lq_" + clave + "_vep") || {}).value));
+}
+function _vaALosAdeudados(clave, tipo, d){
+  if (["ddjj", "acuse", "pago"].indexOf(String(d.tipo || "").toLowerCase().trim()) !== -1) return false;
+  if (tipo !== "vep" || !/^\d{6}$/.test(String(d.periodo || "")) || !$("ddCaja_" + clave)) return false;
+  if (String(d.periodo) >= _liqActual.periodo){
+    if (_vepAnterior[clave]) pasarAAdeudados(clave);
+    return false;
+  }
+  var mismo = _soloNumero(d.nroVep) && _soloNumero(d.nroVep) === _soloNumero(($("lq_" + clave + "_vep") || {}).value);
+  if (_tieneVepDelMes(clave)) return !mismo;
+  _vepAnterior[clave] = d;
+  return false;
+}
+
+/* Saca del lugar del mes el papel viejo, con los datos que él mismo completó, y
+   lo pone como adeudado. Lo que ya estaba escrito a mano no se toca. */
+function pasarAAdeudados(clave){
+  var d = _vepAnterior[clave], leido = _vepsDelModal[clave];
+  delete _vepAnterior[clave];
+  if (!d || !leido) return;
+  var vacios = { monto:0, vep:"", vencimiento:"", retenciones:0 }, limpiar = {};
+  CAMPOS_VEP.forEach(function(cv){
+    if ((d._completo || []).indexOf(cv.guarda) === -1) return;
+    var el = $("lq_" + clave + "_" + cv.campo);
+    if (!el || String(el.value) !== String(cv.plata ? parseFloat(d[cv.dato]) : d[cv.dato])) return;
+    el.value = "";
+    limpiar[cv.guarda] = vacios[cv.guarda];
+  });
+  _guardarDatosDelPapel(clave, limpiar);
+  _vepsDelModal[clave] = null;
+  if ($("lqPapeles_" + clave)) $("lqPapeles_" + clave).innerHTML = listaPapelesImpuesto(clave);
+  if (clave !== "arca") pintarCalculoIIBB(clave);
+  var r = agregarDeudaLeida(clave, leido, 0, d);
+  if ($("lqIA_" + clave)) $("lqIA_" + clave).innerHTML = '<div class="aviso ' + (r.ok ? "ok" : "warn") + '"><span>' +
+    (r.ok ? "✓" : "⚠️") + "</span><div>" + (r.ok ? "Pasado a los adeudados, acá abajo — " : "") + r.texto + "</div></div>";
+}
+
+/* Que no: que ese papel vaya nomás en el lugar del mes. */
+function deudaAlLugarDelMes(clave, id){
+  delete _deudas[id];
+  pintarDeudas(clave);
+  cargarPapelIgual(clave);
+}
+
+/* ---------- GUARDAR ----------
+   Qué no deja guardar: un renglón sin mes, y el mismo VEP dos veces. */
+function _errorEnDeudas(){
+  var malo = null, texto = "";
+  Object.keys(_deudas).forEach(function(k){
+    var d = _deudas[k];
+    if (malo || d._quitar || !$("dd_" + k) || _deudaVacia(d)) return;
+    if (!d.periodo) texto = "Falta elegir de qué mes es un adeudado de " + _cortoImpuesto(d.impuesto);
+    else if (d.periodo >= _liqActual.periodo) texto = "Un adeudado de " + _cortoImpuesto(d.impuesto) + " no es de un mes anterior";
+    else if (!d.pagado && _dondeEstaElVep(d.vep, k)) texto = "El VEP Nº " + d.vep + " está dos veces: " + _dondeEstaElVep(d.vep, k);
+    if (texto) malo = k;
+  });
+  if (malo && $("dd_" + malo).scrollIntoView) $("dd_" + malo).scrollIntoView({ block:"center" });
+  return texto;
+}
+function _deudaVacia(d){
+  return !!d._nuevo && !d.periodo && !d.monto && !d.vep && !d.vencimiento && !d._leido;
+}
+
+/* Sube los archivos y devuelve las rutas a escribir. El contenido va antes y de
+   a uno: varios PDF juntos en una sola escritura se pasan del máximo de Firebase. */
+function prepararDeudas(clienteId, periodo){
+  var upd = {}, cadena = Promise.resolve(), base = "liquidaciones/" + clienteId + "/";
+  Object.keys(_deudas).forEach(function(k){
+    var d = _deudas[k], ruta = base + periodo + "/adeudados/" + k;
+    if (d._quitar){
+      upd[ruta] = null;
+      if (d.archivo){
+        upd["archivos/" + clienteId + "/" + d.archivo] = null;
+        upd["archivosContenido/" + d.archivo] = null;
+      }
+      return;
+    }
+    if (!d._cambio || _deudaVacia(d)) return;
+    if (d._leido){
+      d.archivo = d.archivo || ref("archivos/" + clienteId).push().key;
+      d.archivoNombre = d._leido.nombre;
+      d.delMes = false;
+      upd["archivos/" + clienteId + "/" + d.archivo] = {
+        tipo: d.impuesto === "municipal" ? "boleta" : "vep", organismo: d.impuesto, periodo: d.periodo, adeudado: true,
+        nombre: d._leido.nombre, nota: "Período adeudado", peso: d._peso || 0, subido: d._leido.subido
+      };
+      cadena = cadena.then(function(){ return ref("archivosContenido/" + d.archivo).set(d._leido.contenido); });
+    } else if (d.archivo) upd["archivos/" + clienteId + "/" + d.archivo + "/periodo"] = d.periodo;
+    var limpio = {};
+    Object.keys(d).forEach(function(c){ if (c !== "id" && c.charAt(0) !== "_") limpio[c] = d[c]; });
+    upd[ruta] = limpio;
+    if (d._desde) upd[base + d._desde + "/adeudados/" + k] = null;
+  });
+  return cadena.then(function(){ return upd; });
+}
+
+/* La copia en memoria, con lo mismo que se acaba de escribir. */
+function _deudasEnMemoria(clienteId, upd){
+  Object.keys(upd).forEach(function(ruta){
+    var p = ruta.split("/");
+    if (p[0] !== "liquidaciones" || p[3] !== "adeudados") return;
+    var L = ESTADO.liquidaciones[clienteId] = ESTADO.liquidaciones[clienteId] || {};
+    var m = L[p[2]] = L[p[2]] || {};
+    m.adeudados = m.adeudados || {};
+    if (upd[ruta]) m.adeudados[p[4]] = upd[ruta]; else delete m.adeudados[p[4]];
+  });
+}
+
 /* ---------- LEER EL VEP O LA DDJJ Y COMPLETAR SOLO ----------
    El papel ya trae el importe, el número y el vencimiento escritos. Volver a
    tipearlos mirando el PDF al lado es la parte más aburrida de cargar una
@@ -10434,6 +11045,15 @@ function _lqUnPapel(claveOrigen, f){
       if (destino.error) return { nombre:f.name, estado:"no", texto:destino.error };
 
       var tipo = _lqTipoDelPapel(destino.clave, d);
+      if (_vaALosAdeudados(destino.clave, tipo, d)){
+        return leerArchivoDe(f, 3).then(function(leido){
+          var r = agregarDeudaLeida(destino.clave, leido, f.size, d);
+          return { nombre:f.name, estado: r.ok ? "ok" : "no",
+                   texto: r.ok ? "VEP adeudado de " + periodoLargo(String(d.periodo)) + " → " + _cortoImpuesto(destino.clave) +
+                                 (d.importe ? " · " + pesos(d.importe) : "") + ". Se guarda al apretar Guardar"
+                               : "No lo agregué: ese VEP " + _dondeEstaElVep(d.nroVep) };
+        });
+      }
       return guardarPapelDeImpuesto(destino.clave, f, tipo).then(function(){
         var corto = _cortoImpuesto(destino.clave);
         _papelLeido[destino.clave] = d;
@@ -10607,6 +11227,17 @@ function leerPapelDeLiquidacion(clave, reintento){
       return;
     }
 
+    if (!reintento && _vaALosAdeudados(clave, tipo, d)){
+      return leerArchivoDe(f, 3).then(function(leido){
+        var r = agregarDeudaLeida(clave, leido, f.size, d);
+        if (campo) campo.value = "";
+        est.innerHTML = '<div class="aviso ' + (r.ok ? "ok" : "warn") + '"><span>' + (r.ok ? "✓" : "⚠️") + "</span><div>" +
+          (r.ok ? "Este mes ya tiene su VEP, así que lo puse acá abajo, en <b>Adeudado de períodos anteriores</b> — " : "") + r.texto +
+          (r.ok ? '<div style="margin-top:8px"><a href="#" onclick="deudaAlLugarDelMes(\'' + clave + "','" + r.id +
+            '\');return false;">No, reemplazar el VEP del mes</a></div>' : "") + "</div></div>";
+      });
+    }
+
     return guardarElPapel().then(function(){
       est.innerHTML = _avisoPapelLeido(clave, corto, d);
     });
@@ -10697,7 +11328,10 @@ function _avisoPapelLeido(clave, corto, d){
      —se paga tarde— pero conviene saber que no es de este mes. */
   if (d.periodo && _liqActual && String(d.periodo) < _liqActual.periodo){
     avisos.push("Ojo: el papel es de <b>" + esc(periodoLargo(String(d.periodo))) +
-      "</b>, un período anterior al de esta liquidación (<b>" + periodoLargo(_liqActual.periodo) + "</b>).");
+      "</b>, un período anterior al de esta liquidación (<b>" + periodoLargo(_liqActual.periodo) + "</b>)." +
+      (_vepAnterior[clave] === d
+        ? ' Quedó en el lugar del mes. <a href="#" onclick="pasarAAdeudados(\'' + clave +
+          '\');return false;">Es una deuda: pasarlo a los adeudados</a>' : ""));
   }
 
   var aGuardar = {};
@@ -10722,6 +11356,8 @@ function _avisoPapelLeido(clave, corto, d){
         '<a href="#" onclick="usarDatoDelPapel(\'' + clave + "','" + cv.dato + '\');return false;">Usar el del papel</a></div>');
     }
   });
+
+  d._completo = Object.keys(aGuardar);
 
   /* El saldo a pagar de arriba se calcula restando las retenciones: si entran
      solas, el cálculo tiene que decir el número nuevo en el acto. */
@@ -10829,6 +11465,7 @@ function editarLiquidacion(clienteId, periodo){
     var d = liq[i.clave] || {};
     if (d.vepArchivo) _vepsDelModal[i.clave] = d.vepArchivo;
   });
+  abrirDeudas(liq);
 
   IMPUESTOS.forEach(function(i){
     if (!(c.impuestos && c.impuestos[i.clave])) return;
@@ -10863,7 +11500,7 @@ function editarLiquidacion(clienteId, periodo){
       '<div class="campo"><label>Link al VEP (opcional)</label>' +
         '<input type="text" id="lq_' + i.clave + '_link" value="' + esc(d.link || "") + '" placeholder="https://…"></div>' +
       (i.clave === "municipal" ? '<div id="lqSitioMuni">' + bloqueSitioMunicipio(clienteId) + "</div>" : "") +
-      bloqueVepArchivo(i.clave, d) + "</div></div>";
+      bloqueVepArchivo(i.clave, d) + bloqueDeudas(i.clave) + "</div></div>";
   });
 
   /* Los que el cliente no tiene tildados en su ficha. Antes había que salir a
@@ -10890,7 +11527,7 @@ function editarLiquidacion(clienteId, periodo){
   if (html){
     html += '<div class="seccion-tit">Mandarle los papeles</div>' +
       '<div class="aviso info"><span>📧</span><div>Junta <b>todos</b> los papeles de ' + periodoLargo(periodo) +
-        " —los de acá y los que estén cargados en la ficha del cliente—. Con <b>Gmail conectado</b> deja un " +
+        " —los de acá y los que estén cargados en la ficha del cliente— y los VEP adeudados sin pagar. Con <b>Gmail conectado</b> deja un " +
         "borrador con los archivos <b>ya adjuntos</b>; si no, los baja en un .zip y abre el correo con el texto " +
         "listo para arrastrarlos." +
         '<div style="margin-top:10px"><button type="button" class="btn sec chico" onclick="enviarPapelesDelMes(\'' +
@@ -10905,16 +11542,18 @@ function editarLiquidacion(clienteId, periodo){
      actividad tampoco. Sin esto, esos meses quedaban «Pendiente» para siempre
      y el que mira la grilla no sabe si falta cargarlos o si no hay nada. */
   html += '<div class="seccion-tit">Estado del mes</div>' +
-    '<label class="check"><input type="checkbox" id="lqCompletada"' + (liq.completada ? " checked" : "") +
+    '<label class="check"><input type="checkbox" id="lqCompletada" onchange="avisarSiSeContradice()"' + (liq.completada ? " checked" : "") +
       "> Mes <b>completado</b>: no queda nada por cargar ni por pagar</label>" +
     '<div class="ayuda" style="margin-top:6px">Tildalo cuando el mes esté cerrado aunque no haya importes ' +
-      "—sin actividad, régimen simplificado sin boleta—. En la grilla deja de figurar como pendiente.</div>";
+      "—sin actividad, régimen simplificado sin boleta—. En la grilla deja de figurar como pendiente.</div>" +
+    '<div id="lqAvisoCompleta"></div>';
 
   html += '<div class="seccion-tit">Situación de deuda</div>' +
-    '<label class="check"><input type="checkbox" id="lqSinDeudaArca"' + (liq.sinDeudaArca ? " checked" : "") +
+    '<label class="check"><input type="checkbox" id="lqSinDeudaArca" onchange="avisarSiSeContradice()"' + (liq.sinDeudaArca ? " checked" : "") +
       "> No hay deuda de <b>Monotributo</b></label>" +
-    '<label class="check"><input type="checkbox" id="lqSinDeudaIibb"' + (liq.sinDeudaIibb ? " checked" : "") +
+    '<label class="check"><input type="checkbox" id="lqSinDeudaIibb" onchange="avisarSiSeContradice()"' + (liq.sinDeudaIibb ? " checked" : "") +
       "> No hay deuda de <b>Ingresos Brutos</b></label>" +
+    '<div id="lqAvisoDeuda"></div>' +
     '<div class="ayuda" style="margin-top:6px">Lo que tildes se le informa al cliente en el mail. ' +
       "Lo que no, no se menciona: es distinto de decir que sí debe.</div>";
 
@@ -10948,7 +11587,7 @@ function editarLiquidacion(clienteId, periodo){
          { texto:"Guardar", accion:function(){ guardarLiquidacion(clienteId, periodo); } }],
     "ancho");
 
-  if (soloMirar) _bloquearCamposDelModal();
+  if (soloMirar) _bloquearCamposDelModal(); else repasarDeudas();
 
   /* Los papeles que ya tenga cargados de este mes, para no volver a subirlos. */
   cargarPapelesDelMesEnLiquidacion();
@@ -10989,7 +11628,7 @@ function pedirBorrarLiquidacion(){
   var conImporte = IMPUESTOS.filter(function(i){ return (liq[i.clave] || {}).monto; })
     .map(function(i){ return i.corto; });
   var veps = IMPUESTOS.filter(function(i){ return (liq[i.clave] || {}).vepArchivo; }).length;
-  var papeles = 0;
+  var papeles = 0, viejos = Object.keys(liq.adeudados || {}).length;
   Object.keys(_papelesDelImpuesto || {}).forEach(function(k){
     papeles += (_papelesDelImpuesto[k] || []).length;
   });
@@ -11000,6 +11639,7 @@ function pedirBorrarLiquidacion(){
     "<div style=\"margin-top:8px\">Se va con ella:" +
       "<div>• Los importes cargados" + (conImporte.length ? " (" + esc(conImporte.join(", ")) + ")" : ": no hay ninguno") + "</div>" +
       "<div>• " + (veps ? veps + (veps === 1 ? " VEP adjunto" : " VEP adjuntos") : "Ningún VEP adjunto") + "</div>" +
+      (viejos ? "<div>• " + viejos + (viejos === 1 ? " adeudado" : " adeudados") + " de períodos anteriores (los archivos quedan en los papeles del cliente)</div>" : "") +
     "</div>" +
     (papeles
       ? "<div style=\"margin-top:8px\"><b>No</b> se tocan los <b>" + papeles +
@@ -11067,6 +11707,13 @@ function moverLiquidacionDePeriodo(){
     return;
   }
 
+  var choca = Object.keys(liq.adeudados || {}).map(function(k){ return liq.adeudados[k].periodo; })
+    .filter(function(p){ return p >= nuevo; })[0];
+  if (choca){
+    toast("Tiene un adeudado de " + periodoLargo(choca) + ", que no es anterior a " + periodoLargo(nuevo) + ": quitalo primero", "error");
+    return;
+  }
+
   toast("Moviendo a " + periodoLargo(nuevo) + "…", "ok");
 
   /* Los papeles del mes van con ella: si no, quedarían archivados en un mes
@@ -11079,7 +11726,8 @@ function moverLiquidacionDePeriodo(){
 
     var movidos = 0;
     Object.keys(todo).forEach(function(k){
-      if ((todo[k].periodo || "") !== per) return;
+      /* El de un adeudado es de ESE mes, lo haya cargado quien lo haya cargado. */
+      if ((todo[k].periodo || "") !== per || todo[k].adeudado) return;
       updates["archivos/" + id + "/" + k + "/periodo"] = nuevo;
       movidos++;
     });
@@ -11126,6 +11774,10 @@ function sumarImpuestoAlCliente(clienteId, clave, periodo){
 
 function guardarLiquidacion(clienteId, periodo){
   var c = ESTADO.clientes[clienteId];
+  if (_liqActual && _liqActual.leyendo){ toast("Esperá a que termine de leer los VEP adeudados", "error"); return; }
+  var mal = _errorEnDeudas();
+  if (mal){ toast(mal, "error"); return; }
+
   var datos = {
     observaciones: $("lqObs").value.trim(),
     completada: !!($("lqCompletada") || {}).checked,
@@ -11153,11 +11805,18 @@ function guardarLiquidacion(clienteId, periodo){
     });
   });
 
+  var upd = {};
   Promise.all(lecturas).then(function(){
-    return ref("liquidaciones/" + clienteId + "/" + periodo).update(datos);
+    return prepararDeudas(clienteId, periodo);
+  }).then(function(deudas){
+    /* Todo en una sola escritura: el mes, sus adeudados y sus papeles. */
+    upd = deudas;
+    Object.keys(datos).forEach(function(k){ upd["liquidaciones/" + clienteId + "/" + periodo + "/" + k] = datos[k]; });
+    return ref("").update(upd);
   }).then(function(){
     if (!ESTADO.liquidaciones[clienteId]) ESTADO.liquidaciones[clienteId] = {};
     ESTADO.liquidaciones[clienteId][periodo] = Object.assign(ESTADO.liquidaciones[clienteId][periodo] || {}, datos);
+    _deudasEnMemoria(clienteId, upd);
     cerrarModal(); toast("Liquidación guardada", "ok");
     renderLiquidacion(); renderHome();
   }).catch(function(e){ toast("Error: " + e.message, "error"); });
@@ -11187,13 +11846,13 @@ $("btnRecalcularLiq").onclick = function(){
       { texto:"Recalcular", accion:function(){
           var updates = {};
           ids.forEach(function(id){
-            var c = ESTADO.clientes[id];
-            var prev = liqDe(id, periodo).arca || {};
-            var nuevo = { monto: cuotaActual(c, fecha), vep: prev.vep || "", vencimiento: prev.vencimiento || "", link: prev.link || "" };
-            updates["liquidaciones/" + id + "/" + periodo + "/arca"] = nuevo;
-            if (!ESTADO.liquidaciones[id]) ESTADO.liquidaciones[id] = {};
-            if (!ESTADO.liquidaciones[id][periodo]) ESTADO.liquidaciones[id][periodo] = {};
-            ESTADO.liquidaciones[id][periodo].arca = nuevo;
+            /* ⚠️ Sólo el importe, por su ruta. Escribir el nodo entero se llevaba
+               el archivo del VEP y el «no hay boleta» que viven al lado. */
+            var cuota = cuotaActual(ESTADO.clientes[id], fecha);
+            updates["liquidaciones/" + id + "/" + periodo + "/arca/monto"] = cuota;
+            var L = ESTADO.liquidaciones[id] = ESTADO.liquidaciones[id] || {};
+            var m = L[periodo] = L[periodo] || {};
+            m.arca = Object.assign({}, m.arca, { monto: cuota });
           });
           ref("").update(updates).then(function(){
             cerrarModal(); toast("Cuotas recalculadas", "ok"); renderLiquidacion();
@@ -11224,11 +11883,26 @@ function armarMail(clienteId, periodo){
     lineas.push(linea);
   });
 
+  /* Lo adeudado va aparte y con su mes: si no, el cliente ve dos veces el mismo
+     impuesto y no sabe cuál es cuál. */
+  var viejas = deudasConImporte(c, liq), hoy = new Date();
+  hoy = hoy.getFullYear() + "-" + String(hoy.getMonth() + 1).padStart(2, "0") + "-" + String(hoy.getDate()).padStart(2, "0");
+  if (viejas.length) lineas.push((lineas.length ? "\n" : "") + "Adeudado de períodos anteriores:");
+  viejas.forEach(function(d){
+    total += d.monto;
+    lineas.push("  • " + IMPUESTOS.filter(function(i){ return i.clave === d.impuesto; })[0].nombre + ", " +
+      periodoLargo(d.periodo) + ": " + pesos(d.monto) +
+      (d.vencimiento ? "  —  " + (d.vencimiento < hoy ? "venció" : "vence") + " el " + d.vencimiento.split("-").reverse().join("/") : ""));
+  });
+
   var veps = [];
   IMPUESTOS.forEach(function(i){
     if (i.clave === "arba" && unificadoArba(c)) return;
     var d = liq[i.clave] || {};
     if (d.vep) veps.push("  • " + i.corto + " — VEP Nº " + d.vep + (d.link ? "  " + d.link : ""));
+  });
+  viejas.forEach(function(d){
+    if (d.vep) veps.push("  • " + _cortoImpuesto(d.impuesto) + ", " + periodoLargo(d.periodo) + " — VEP Nº " + d.vep);
   });
   var bloqueVep = veps.length ? "Volantes electrónicos de pago (VEP):\n" + veps.join("\n") + "\n\n" : "";
 
@@ -13838,7 +14512,17 @@ function borrarPapelDeCliente(cli, id){
   var updates = {};
   updates["archivos/" + cli + "/" + id] = null;
   updates["archivosContenido/" + id] = null;
-  return ref("").update(updates);
+  /* Si era el de un adeudado, el renglón queda —la deuda sigue— pero sin archivo. */
+  var suyas = [];
+  Object.keys(ESTADO.liquidaciones[cli] || {}).forEach(function(mes){
+    var g = ESTADO.liquidaciones[cli][mes].adeudados || {};
+    Object.keys(g).forEach(function(k){
+      if (g[k].archivo !== id) return;
+      suyas.push(g[k]);
+      updates["liquidaciones/" + cli + "/" + mes + "/adeudados/" + k + "/archivo"] = null;
+    });
+  });
+  return ref("").update(updates).then(function(){ suyas.forEach(function(d){ delete d.archivo; }); });
 }
 
 function borrarArchivo(cli, id){
@@ -14230,7 +14914,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v102";
+var VERSION_APP = "v103";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
