@@ -7,7 +7,7 @@
 
 <!-- ---------- Instalable como app (PWA) ---------- -->
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#F5F5F7">
+<meta name="theme-color" content="#141A46">
 <meta name="color-scheme" content="light">
 <meta name="description" content="Liquidación de monotributo, ingresos brutos y tasas municipales, con control de recategorización semestral.">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -17,14 +17,12 @@
 <meta name="apple-mobile-web-app-title" content="EBD">
 
 <!-- ---------- Tipografía ----------
-     San Francisco, la letra del sistema de Apple, no se puede distribuir en una
-     web. Con -apple-system se pide la del sistema: en Mac, iPhone y iPad sale
-     SF de verdad, sin descargar nada. En Windows y Android no existe, así que
-     ahí cae en Inter, que es la que más se le parece de las libres. Si la red
-     falla, la página se ve igual con la letra del sistema: no bloquea nada. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+     Las tres letras viven en /fuentes, adentro del propio sistema: no se piden
+     a ningún sitio de afuera, así que se ve igual en Windows, Mac, Android e
+     iPhone, y también sin conexión. El detalle de cuál es cuál está al
+     principio del CSS. -->
+<link rel="preload" href="fuentes/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/iconos.woff2" as="font" type="font/woff2" crossorigin>
 
 <!-- Lector de Excel (SheetJS). Solo se usa al importar comprobantes en .xlsx;
      si no carga, la importación por CSV sigue funcionando igual. -->
@@ -44,64 +42,106 @@
      ============================================================ -->
 <style>
 /* ==========================================================================
-   ESTILO — lenguaje visual de Apple (apple.com / macOS / iOS)
+   ESTILO — tinta, resaltador y papel continuo
 
-   Las tres decisiones que definen el aspecto, por si hay que volver atrás:
+   El sistema se ve como la mesa de un estudio contable, y cada cosa de esa
+   mesa tiene UN trabajo. Si se agrega algo, que respete el reparto:
 
-   1. TIPOGRAFIA. San Francisco (la letra del sistema de Apple) no se puede
-      distribuir en una web: se pide primero con -apple-system, así en Mac,
-      iPhone y iPad sale la de verdad. En Windows y Android cae en Inter, que
-      es la que más se le parece de las gratuitas. El tracking es NEGATIVO y
-      cambia con el tamaño: cuanto más grande el texto, más apretado.
-   2. COLOR. Gris casi negro para el texto (#1d1d1f), gris medio para lo
-      secundario (#6e6e73), y dos fondos nada más: blanco y #f5f5f7. El azul
-      #0071e3 es el de los botones de apple.com. Los colores de estado son
-      los "accesibles" de Apple, que son los del sistema oscurecidos para que
-      se lean sobre fondo claro.
-   3. FORMA. Nada de sombras marcadas ni bordes duros: tarjetas blancas con
-      esquinas muy redondeadas (18px) apoyadas sobre el gris, botones con
-      forma de pastilla, y separadores de un pelo de ancho.
+   1. TINTA (--tinta, --birome). Azul de lapicera. Escribe el texto, pinta la
+      barra de arriba y el botón principal de cada pantalla.
+   2. RESALTADOR (--marca). Amarillo flúo. Quiere decir una sola cosa: «acá
+      estás». La solapa abierta, la fila bajo el mouse, el campo que se está
+      escribiendo. No se usa de adorno ni para avisar: si todo está resaltado,
+      no hay nada resaltado.
+   3. PAPEL CONTINUO (--renglon). El papel de listados con franjas verdes. Las
+      tablas van a renglón por medio para seguir con la vista una fila ancha
+      sin saltar a la de al lado, y el total lleva la raya simple arriba y la
+      doble abajo, como en un libro.
+
+   LETRA. Archivo, dibujada en Buenos Aires por Omnibus-Type. Tiene un eje de
+   ancho además del de peso: los títulos van anchos, los encabezados de tabla y
+   los números chicos van angostos, y todo sigue siendo la misma letra. Los
+   importes usan cifras tabulares (`tnum`) para que las comas caigan en fila.
+   Los íconos son los mismos emojis de siempre, pero dibujados con una letra de
+   un solo color (Noto Emoji): toman la tinta del texto que tienen al lado.
+
+   ENTRA MÁS. Las filas son bajas y las pantallas usan el ancho completo, para
+   no tener que achicar la página en el navegador para ver la lista entera.
    ========================================================================== */
 
+@font-face{
+  font-family:"Archivo";src:url("fuentes/archivo.woff2") format("woff2");
+  font-weight:100 900;font-stretch:62% 125%;font-display:swap;
+}
+@font-face{
+  font-family:"EBD Iconos";src:url("fuentes/iconos.woff2") format("woff2");
+  font-weight:100 900;font-display:swap;
+}
+/* Flechas, tildes y cruces, para que no salgan recuadradas como emoji. */
+@font-face{
+  font-family:"EBD Signos";src:url("fuentes/signos.woff2") format("woff2");
+  font-weight:100 900;font-display:swap;
+}
+/* Sólo las letras E, B y D: las usa el dibujo del logo, que está armado con
+   texto. Con esto el logo es el mismo en cualquier computadora. */
+@font-face{
+  font-family:"Inter";src:url("fuentes/marca.woff2") format("woff2");
+  font-weight:700 800;font-display:swap;unicode-range:U+42,U+44,U+45;
+}
+
 :root{
-  /* Azul de acción (el de los botones de apple.com) */
-  --azul:#0071E3; --azul-h:#0077ED; --azul-link:#0066CC;
-  --azul-bg:rgba(0,113,227,.10);
+  /* Tinta: la barra, el texto y la acción */
+  --tinta:#141A46; --tinta2:#232C6B;
+  --azul:#232E85; --azul-h:#313FA8; --azul-link:#2B3BB0;
+  --azul-bg:rgba(43,59,176,.09);
 
-  /* Grises: texto, secundario, terciario, separador y los dos fondos */
-  --texto:#1D1D1F; --gris:#6E6E73; --gris2:#86868B;
-  --borde:#D2D2D7; --pelo:rgba(0,0,0,.08);
-  --fondo:#F5F5F7; --blanco:#FFFFFF;
+  /* Resaltador: dónde estás */
+  --marca:#FFE72E; --marca-suave:#FFF8BF;
 
-  /* Estados: versión accesible de los colores del sistema (se leen en claro) */
-  --verde:#248A3D; --verde-bg:rgba(52,199,89,.15);
-  --amar:#C93400;  --amar-bg:rgba(255,149,0,.17);
-  --rojo:#D70015;  --rojo-bg:rgba(255,59,48,.13);
-  --violeta:#8944AB; --violeta-bg:rgba(175,82,222,.14);
+  /* Texto, secundario, terciario, líneas y papeles */
+  --texto:#161A36; --gris:#535975; --gris2:#5F6580;
+  --borde:#BFC4D6; --pelo:#DDE0EA;
+  --fondo:#F1F3F1; --mesa:#E6EAE6; --blanco:#FFFFFF;
+  --renglon:#EFF7F0; --renglon2:#CFE3D2;
 
-  --r:18px; --r2:12px;
-  --sombra:0 4px 20px rgba(0,0,0,.09);
+  /* Estados */
+  --verde:#17703A; --verde-bg:#D8F0DE;
+  --amar:#A34100;  --amar-bg:#FFE6CB;
+  --rojo:#BF1220;  --rojo-bg:#FCE0DF;
+  --violeta:#7A2F9E; --violeta-bg:#F0E1F7;
+
+  /* Un color por organismo. Son fijos: se reconocen de un vistazo en la
+     grilla, en la carga y en la ficha, y no se usan para otra cosa. */
+  --arca:#0B69C7; --arca-bg:#DCECFB;
+  --arba:#7A2F9E; --agip:#BF4A00; --muni:#535975;
+
+  --r:6px; --r2:6px;
+  --sombra:0 6px 20px rgba(20,26,70,.16);
+  --foco:0 0 0 3px var(--marca);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{
-  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text",
-              "Inter","Helvetica Neue",Helvetica,Arial,sans-serif;
-  background:var(--fondo); color:var(--texto);
-  font-size:14px; line-height:1.47; letter-spacing:-.004em;
-  /* Apple suaviza el trazo: sin esto la letra se ve más gorda de la cuenta */
+  font-family:"Archivo","EBD Signos","EBD Iconos",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  background:var(--mesa); color:var(--texto);
+  font-size:14px; line-height:1.45;
+  font-variant-emoji:text;
   -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
 }
-/* El tracking depende del tamaño: la letra grande se lee separada y hay que
-   apretarla, la chica necesita aire. Un solo valor para todo queda mal en
-   algún lado. */
-h1,h2,h3{font-weight:600}
-h1{letter-spacing:-.03em;line-height:1.08}
-h2{letter-spacing:-.022em;line-height:1.16}
-h3{letter-spacing:-.018em;line-height:1.2}
-button{font-family:inherit;font-size:14px;cursor:pointer;border:none;background:none;letter-spacing:inherit}
-input,select,textarea{font-family:inherit;font-size:14px;letter-spacing:inherit}
-a{color:var(--azul-link);text-decoration:none}
-a:hover{text-decoration:underline}
+::selection{background:var(--marca);color:var(--tinta)}
+b,strong{font-weight:700}
+h1,h2,h3{font-weight:700;font-stretch:108%;text-wrap:balance}
+h1{letter-spacing:-.025em;line-height:1.02}
+h2{letter-spacing:-.012em;line-height:1.15}
+h3{letter-spacing:-.01em;line-height:1.2}
+button{font-family:inherit;font-size:14px;cursor:pointer;border:none;background:none;letter-spacing:inherit;color:inherit}
+input,select,textarea{font-family:inherit;font-size:14px;letter-spacing:inherit;color:inherit}
+a{color:var(--azul-link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+a:hover{background:var(--marca);color:var(--tinta)}
+input[type=file]::file-selector-button{
+  font:inherit;font-weight:600;color:var(--azul-link);background:var(--azul-bg);
+  border:0;border-radius:var(--r);padding:8px 14px;margin-right:10px;cursor:pointer;
+}
+a.btn,a.badge{text-decoration:none}
 .oculto{display:none !important}
 
 /* ---------- LOGO ----------
@@ -111,10 +151,9 @@ a:hover{text-decoration:underline}
 .logo-marca{display:flex;align-items:center;gap:13px}
 .logo-marca svg{flex:none;display:block}
 .logo-txt{
-  font-size:9.5px;font-weight:500;letter-spacing:.28em;
-  text-transform:uppercase;color:var(--gris);line-height:1;white-space:nowrap;
+  font-size:10px;font-weight:500;letter-spacing:.24em;
+  text-transform:uppercase;color:rgba(255,255,255,.78);line-height:1;white-space:nowrap;
 }
-.logo-marca.claro .logo-txt{color:rgba(255,255,255,.72)}
 /* Sobre el panel oscuro la marca no necesita sombra: ya contrasta sola */
 .logo-marca.claro svg{filter:none}
 
@@ -145,18 +184,13 @@ a:hover{text-decoration:underline}
   .barra i{transition:none}
 }
 
-/* Sin transparencia: material sólido, que es lo que pide quien la desactiva. */
+/* Sin transparencia: velo casi sólido, que es lo que pide quien la desactiva. */
 @media (prefers-reduced-transparency:reduce){
-  header.top,nav.tabs{
-    background:var(--blanco);backdrop-filter:none;-webkit-backdrop-filter:none;
-  }
-  .modal-fondo{background:rgba(0,0,0,.55);backdrop-filter:none;-webkit-backdrop-filter:none}
-  #toast{background:#1D1D1F;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .modal-fondo,.bus-fondo{background:rgba(20,26,70,.75)}
 }
 
 @media (prefers-contrast:more){
-  header.top,nav.tabs{background:var(--blanco);border-bottom:1px solid var(--texto)}
-  .btn.sec,.btn.gris{border-color:var(--texto)}
+  .btn.sec,.btn.gris{box-shadow:inset 0 0 0 1px var(--texto)}
   .card{box-shadow:0 0 0 1px var(--texto)}
   .modal{box-shadow:0 0 0 1px var(--texto),0 24px 60px rgba(0,0,0,.3)}
 }
@@ -167,59 +201,65 @@ a:hover{text-decoration:underline}
   display:grid;grid-template-columns:1.12fr .88fr;
 }
 
-/* Panel izquierdo: la "slide".
-   Negro, como las secciones de producto de apple.com. El color no lo pone un
-   degradado de lado a lado sino dos luces apoyadas sobre el negro. */
+/* Panel izquierdo: la tinta y, saliendo de una ranura, una hoja de papel
+   continuo con lo que hace el sistema. Es la presentación de todo el estilo:
+   los mismos tres materiales que después se usan para trabajar. */
 .slide{
   position:relative;overflow:hidden;color:#fff;
-  padding:60px 58px;display:flex;flex-direction:column;justify-content:space-between;
-  background:#000;
+  padding:48px 58px 34px;display:flex;flex-direction:column;justify-content:space-between;gap:26px;
+  background:var(--tinta);
 }
-.slide::before{
-  content:"";position:absolute;inset:0;pointer-events:none;
-  background:
-    radial-gradient(circle at 78% 8%, rgba(0,113,227,.55), transparent 52%),
-    radial-gradient(circle at 12% 88%, rgba(88,86,214,.38), transparent 55%);
-}
-/* retícula tenue, como el papel de un libro contable */
-.slide::after{
-  content:"";position:absolute;inset:0;pointer-events:none;opacity:.10;
-  background-image:
-    linear-gradient(rgba(255,255,255,.7) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,.7) 1px, transparent 1px);
-  background-size:58px 58px;
-  -webkit-mask-image:radial-gradient(circle at 28% 44%, #000, transparent 76%);
-  mask-image:radial-gradient(circle at 28% 44%, #000, transparent 76%);
-}
-.slide > *{position:relative;z-index:1}
 .slide h1{
-  font-size:clamp(30px,3.4vw,48px);font-weight:600;line-height:1.06;
-  letter-spacing:-.035em;margin-bottom:16px;
+  font-size:clamp(30px,3.7vw,60px);font-weight:800;font-stretch:118%;line-height:1;
+  letter-spacing:-.03em;margin-bottom:18px;
 }
-.slide .bajada{font-size:17px;line-height:1.55;letter-spacing:-.018em;color:rgba(255,255,255,.78);max-width:450px}
-.slide ul{list-style:none;margin-top:34px;display:grid;gap:15px}
-.slide li{display:flex;gap:13px;align-items:flex-start;font-size:15px;color:rgba(255,255,255,.9);line-height:1.45;letter-spacing:-.015em}
-.slide li .tic{
-  flex:none;width:22px;height:22px;border-radius:50%;margin-top:1px;
-  background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:11px;
+.slide .bajada{font-size:16.5px;line-height:1.5;color:rgba(255,255,255,.82);max-width:470px}
+.slide ul{
+  list-style:none;margin-top:40px;max-width:680px;position:relative;
+  color:var(--texto);padding:0 34px;
+  /* las perforaciones de arrastre a los dos lados y los renglones de a pares */
+  background:
+    radial-gradient(circle at 15px 12px,var(--tinta) 0 4.5px,transparent 5px) 0 0/30px 24px repeat-y,
+    radial-gradient(circle at 15px 12px,var(--tinta) 0 4.5px,transparent 5px) 100% 0/30px 24px repeat-y,
+    #fff;
+  animation:salirPapel 1.5s steps(8,end) .25s both;
 }
-.slide .pie{font-size:12.5px;color:rgba(255,255,255,.5);line-height:1.65}
+/* la ranura por la que sale el papel */
+.slide div:has(> ul)::after{
+  content:"";display:block;max-width:720px;height:7px;border-radius:4px;background:#0A0E2C;
+  margin-left:-20px;order:-1;
+}
+.slide div:has(> ul){display:flex;flex-direction:column}
+.slide div:has(> ul)::after{order:3;margin-top:33px}
+.slide ul{order:4;margin-top:-3px}
+@keyframes salirPapel{
+  from{transform:translateY(-100%);clip-path:inset(100% 0 0 0)}
+  to{transform:none;clip-path:inset(0)}
+}
+.slide li{
+  display:flex;gap:12px;align-items:center;font-size:14.5px;line-height:1.35;
+  padding:0 12px;min-height:48px;border-left:1px dashed var(--borde);border-right:1px dashed var(--borde);
+}
+.slide li:nth-child(odd){background:var(--renglon2)}
+.slide li .tic{flex:none;font-weight:700;color:var(--azul-link)}
+.slide .pie{font-size:12.5px;color:rgba(255,255,255,.66);line-height:1.6}
+@media (prefers-reduced-motion:reduce){ .slide ul{animation:none} }
 
 /* Panel derecho: el formulario */
 .lado-form{display:flex;align-items:center;justify-content:center;padding:40px 44px}
 .login-card{width:100%;max-width:376px}
-.login-card .titulo{font-size:32px;font-weight:600;letter-spacing:-.03em;line-height:1.1;margin-bottom:8px}
+.login-card .titulo{font-size:32px;font-weight:800;font-stretch:112%;letter-spacing:-.02em;line-height:1.1;margin-bottom:6px}
 .login-card .sub{color:var(--gris);margin-bottom:28px;font-size:15px;letter-spacing:-.008em}
 .login-card .legal{
-  font-size:12px;color:var(--gris2);line-height:1.6;
+  font-size:12.5px;color:var(--gris);line-height:1.55;margin-top:18px;
 }
 
 @media(max-width:900px){
   #pantallaLogin{display:block;overflow-y:auto}
   .slide{padding:34px 24px 38px}
-  .slide h1{font-size:28px;letter-spacing:-.03em;margin-bottom:10px}
+  .slide h1{font-size:29px;margin-bottom:10px}
   .slide .bajada{font-size:15px}
-  .slide ul,.slide .pie{display:none}
+  .slide ul,.slide .pie,.slide div:has(> ul)::after{display:none}
   .lado-form{padding:32px 20px 48px;align-items:flex-start}
 }
 @media(max-width:420px){
@@ -229,162 +269,161 @@ a:hover{text-decoration:underline}
 /* ---------- LAYOUT ---------- */
 #app{display:none;min-height:100vh}
 #app.visible{display:block}
-/* Barra y solapas como material translúcido: el contenido pasa por abajo y se
-   nota que hay una capa flotando, en vez de una franja opaca que tapa. El
-   borde es un pelo, no una línea. */
+/* Una sola barra de tinta con todo: marca, solapas y usuario. Antes eran dos
+   franjas; juntas dejan un renglón y medio más para la tabla. */
 header.top{
-  background:rgba(255,255,255,.72);
-  backdrop-filter:saturate(180%) blur(20px);
-  -webkit-backdrop-filter:saturate(180%) blur(20px);
-  border-bottom:1px solid var(--pelo);
-  padding:0 24px;height:58px;display:flex;align-items:center;gap:14px;
+  background:var(--tinta);color:#fff;
+  padding:0 20px;height:54px;display:flex;align-items:center;gap:12px;
   position:sticky;top:0;z-index:100;
 }
-header.top .marca{font-size:17px;font-weight:600;letter-spacing:-.022em;white-space:nowrap}
-header.top .marca span{color:var(--azul-link)}
 header.top .sep{flex:1}
-.chip-user{
-  display:flex;align-items:center;gap:9px;background:rgba(0,0,0,.05);
-  border-radius:999px;padding:4px 13px 4px 4px;font-size:13px;letter-spacing:-.003em;
-}
+#verApp{font-size:11.5px;color:rgba(255,255,255,.66);font-variant-numeric:tabular-nums}
+header.top .btn-icono{color:rgba(255,255,255,.86)}
+header.top .btn-icono:hover{background:rgba(255,255,255,.14);color:#fff}
+header.top .btn.gris{background:rgba(255,255,255,.12);color:#fff}
+header.top .btn.gris:hover{background:rgba(255,255,255,.22)}
+header.top .btn.sec{background:rgba(255,255,255,.12);color:#fff}
+header.top .btn.sec:hover{background:var(--marca);color:var(--tinta)}
+header.top .btn{white-space:nowrap}
+header.top :focus-visible{box-shadow:0 0 0 2px var(--tinta),0 0 0 4px #fff}
+.chip-user{display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
 .avatar{
-  width:28px;height:28px;border-radius:50%;background:var(--azul);color:#fff;
-  display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;
+  width:28px;height:28px;border-radius:4px;background:#fff;color:var(--tinta);
+  display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;
 }
 
 /* ---------- TABS ----------
-   Control segmentado, como en iOS: la solapa activa es una pastilla llena,
-   no un subrayado. */
+   Señaladores que asoman de la carpeta: la solapa abierta está resaltada y
+   apoyada sobre la hoja. */
 nav.tabs{
-  background:rgba(255,255,255,.72);
-  backdrop-filter:saturate(180%) blur(20px);
-  -webkit-backdrop-filter:saturate(180%) blur(20px);
-  border-bottom:1px solid var(--pelo);
-  padding:9px 24px;display:flex;gap:4px;overflow-x:auto;position:sticky;top:58px;z-index:99;
+  align-self:flex-end;display:flex;gap:2px;overflow-x:auto;margin-left:14px;min-width:0;
   scrollbar-width:none;
 }
 nav.tabs::-webkit-scrollbar{display:none}
 nav.tabs button{
-  padding:7px 15px;color:var(--gris);font-weight:400;font-size:13.5px;letter-spacing:-.003em;
-  border-radius:999px;white-space:nowrap;
-  transition:background .18s, color .18s, transform .09s ease-out;
+  height:40px;padding:0 13px;color:rgba(255,255,255,.84);font-weight:500;font-size:14px;
+  border-radius:5px 5px 0 0;white-space:nowrap;transition:background .12s,color .12s;
 }
-nav.tabs button:hover{background:rgba(0,0,0,.05);color:var(--texto)}
-nav.tabs button.activo{background:var(--texto);color:#fff;font-weight:500}
-main{padding:28px 24px 60px;max-width:1500px;margin:0 auto}
+nav.tabs button:hover{background:rgba(255,255,255,.13);color:#fff}
+nav.tabs button.activo{background:var(--marca);color:var(--tinta);font-weight:700}
+@media(max-width:1560px){ header.top .logo-txt{display:none} }
+/* Cuando no entra todo en un renglón, las solapas bajan al segundo. */
+@media(max-width:1240px){
+  header.top{height:auto;flex-wrap:wrap;padding-top:8px;row-gap:6px}
+  nav.tabs{order:10;flex:1 0 100%;margin-left:0}
+}
+main{padding:20px 20px 60px;max-width:2400px;margin:0 auto}
 .panel{display:none}
 .panel.activo{display:block}
 
 /* ---------- CARDS ----------
-   Blanco sobre gris, esquinas grandes y ninguna línea alrededor: la tarjeta
-   se separa del fondo por el color, no por un borde. */
+   Hojas apoyadas sobre la mesa: blancas, con un filo finito y sin sombra. La
+   sombra queda para lo que de verdad flota (ventanas, avisos, asistente). */
 .card{
-  background:var(--blanco);border-radius:var(--r);padding:24px 26px;margin-bottom:18px;
-  box-shadow:0 1px 3px rgba(0,0,0,.04), 0 8px 28px rgba(0,0,0,.05);
+  background:var(--blanco);border-radius:var(--r);padding:18px 20px;margin-bottom:16px;
+  box-shadow:0 0 0 1px var(--pelo);
 }
-.card > h2{font-size:21px;letter-spacing:-.022em;margin-bottom:5px}
-.card > .desc{color:var(--gris);font-size:14px;letter-spacing:-.008em;margin-bottom:20px}
+.card > h2{font-size:20px;margin-bottom:4px}
+.card > .desc{color:var(--gris);font-size:14px;margin-bottom:18px;max-width:78ch}
 /* El título estira y empuja los controles a la derecha; entre ellos el espacio
    es menor, para que se lean como un grupo y no como cinco cosas sueltas. */
-.card-head{display:flex;align-items:center;gap:8px;margin-bottom:20px;flex-wrap:wrap}
-.card-head h2{font-size:21px;letter-spacing:-.022em;flex:1;min-width:200px;margin-right:8px}
+.card-head{display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.card-head h2{font-size:20px;flex:1;min-width:200px;margin-right:8px}
 
 /* Los selectores y los campos de período que viven en esa fila. Tenían el
    estilo escrito a mano en cada pantalla —unos redondeados, otros no, todos de
    otra altura que el botón de al lado— y la fila quedaba escalonada. */
 .pill,
 .filtros input[type=text],.filtros input[type=search],.filtros select{
-  height:40px;padding:0 16px;border:1px solid var(--borde);border-radius:999px;
+  height:36px;padding:0 12px;border:1px solid var(--borde);border-radius:var(--r);
   background:var(--blanco);color:var(--texto);
-  font-size:15px;letter-spacing:-.008em;line-height:38px;outline:none;
+  font-size:14px;line-height:34px;outline:none;
   transition:border-color .15s, box-shadow .15s;
 }
 select.pill,.filtros select{
-  padding-right:38px;appearance:none;-webkit-appearance:none;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%236E6E73' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat:no-repeat;background-position:right 15px center;
+  padding-right:32px;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23535975' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;
 }
 /* Todos los controles de la fila miden lo mismo. El botón principal es un
    .btn entero y los otros .btn chico: con sus alturas de fábrica la fila
    quedaba con un escalón de nueve píxeles en el medio. */
 .card-head .btn{
-  height:40px;padding-top:0;padding-bottom:0;
+  height:36px;padding-top:0;padding-bottom:0;
   display:inline-flex;align-items:center;justify-content:center;
 }
-.pill:hover,.filtros input:hover,.filtros select:hover{border-color:#B8B8BF}
+.pill:hover,.filtros input:hover,.filtros select:hover{border-color:var(--gris2)}
 .pill:focus,.filtros input:focus,.filtros select:focus{
-  outline:none;border-color:var(--azul);box-shadow:0 0 0 4px rgba(0,113,227,.22);
+  outline:none;border-color:var(--tinta);box-shadow:var(--foco);
 }
 
 /* ---------- GRILLAS ---------- */
-.grid{display:grid;gap:18px}
+.grid{display:grid;gap:16px}
+.grid:has(> .card){align-items:start}
+.grid:has(> .card) > .card{margin-bottom:0}
 .g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 .campo-ancho{grid-column:1/-1}
 .g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 .g4{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 
-/* ---------- KPI ---------- */
-/* Cada número va en su propia tarjeta blanca: los KPI van sueltos sobre el
-   gris de la página, no dentro de una tarjeta, así que si fueran grises se
-   confundirían con el fondo. */
-.kpi{
-  background:var(--blanco);border-radius:var(--r);padding:22px 24px;
-  box-shadow:0 1px 3px rgba(0,0,0,.04), 0 8px 28px rgba(0,0,0,.05);
+/* ---------- KPI ----------
+   Los números van juntos en un renglón de papel, separados por una línea, y no
+   en cuatro cajitas sueltas: así se comparan de una pasada. */
+.grid:has(> .kpi){
+  gap:0;background:var(--blanco);border-radius:var(--r);overflow:hidden;
+  box-shadow:0 0 0 1px var(--pelo);
 }
-.kpi .lbl{color:var(--gris);font-size:13px;letter-spacing:-.003em;margin-bottom:6px}
-.kpi .val{font-size:38px;font-weight:600;line-height:1.05;letter-spacing:-.028em}
-.kpi .pie{color:var(--gris2);font-size:12.5px;letter-spacing:.005em;margin-top:7px}
+.kpi{padding:14px 20px 13px;box-shadow:-1px -1px 0 var(--pelo)}
+.kpi .lbl{color:var(--gris);font-size:13px;font-weight:500;margin-bottom:3px}
+.kpi .val{
+  font-size:34px;font-weight:700;font-stretch:88%;line-height:1.05;letter-spacing:-.015em;
+  font-variant-numeric:tabular-nums lining-nums;
+}
+.kpi .pie{color:var(--gris2);font-size:12.5px;margin-top:4px}
 .kpi.ok .val{color:var(--verde)} .kpi.warn .val{color:var(--amar)} .kpi.bad .val{color:var(--rojo)}
 
 /* ---------- BOTONES ----------
-   Pastilla azul, sin sombra y sin negrita: en Apple el botón se distingue por
-   el color y la forma, no por el peso de la letra.
    La respuesta va en el apretar, no en el soltar: si el botón se hunde recién
    al soltar, la interfaz se siente muerta. 90ms es lo que tarda en leerse como
    instantáneo sin verse como un salto. */
 .btn{
-  background:var(--azul);color:#fff;border-radius:999px;padding:13px 26px;
-  font-weight:400;font-size:15px;letter-spacing:-.008em;line-height:1.2;
-  transition:background .2s ease, transform .09s ease-out;
+  background:var(--azul);color:#fff;border-radius:var(--r);padding:11px 20px;
+  font-weight:600;font-size:14.5px;line-height:1.2;
+  transition:background .12s ease, color .12s ease, transform .09s ease-out;
 }
 .btn:active:not(:disabled){transform:scale(.97)}
 .btn-icono:active{transform:scale(.92)}
-nav.tabs button:active{transform:scale(.98)}
 .btn:hover{background:var(--azul-h)}
-.btn:disabled{background:rgba(0,0,0,.16);color:rgba(255,255,255,.9);cursor:not-allowed}
-/* Tres niveles, como en iOS: relleno para LA acción de la pantalla, teñido
-   para las secundarias y gris para las neutras (cancelar, salir). El botón
-   secundario era un contorno azul, y con tres o cuatro juntos en el encabezado
-   de una tarjeta la fila se volvía un cerco de pastillas donde nada resaltaba:
-   ninguna era más importante que la otra aunque sí lo fueran. Teñido pesa
-   menos que un contorno y sigue diciendo "esto se toca". */
+.btn:disabled{background:#D5D8E2;color:var(--gris);cursor:not-allowed}
+/* Tres niveles: tinta llena para LA acción de la pantalla, teñido para las
+   secundarias y gris para las neutras (cancelar, salir). Al pasar el mouse, las
+   secundarias se resaltan, igual que las filas. */
 .btn.sec{background:var(--azul-bg);color:var(--azul-link);border:none}
-.btn.sec:hover{background:rgba(0,113,227,.17);color:var(--azul-link)}
-.btn.gris{background:rgba(0,0,0,.05);color:var(--texto);border:none}
-.btn.gris:hover{background:rgba(0,0,0,.09)}
+.btn.sec:hover:not(:disabled){background:var(--marca);color:var(--tinta)}
+.btn.gris{background:rgba(20,26,70,.07);color:var(--texto);border:none}
+.btn.gris:hover:not(:disabled){background:rgba(20,26,70,.13)}
+.btn.sec:disabled,.btn.gris:disabled{background:rgba(20,26,70,.05);color:var(--gris2)}
 /* El teclado también tiene que ver dónde está parado. */
-.btn:focus-visible,.btn-icono:focus-visible,nav.tabs button:focus-visible,.pill:focus-visible{
-  outline:none;box-shadow:0 0 0 4px rgba(0,113,227,.28);
-}
-.btn.peligro{background:#FF3B30} .btn.peligro:hover{background:#E5342A}
-.btn.chico{padding:9px 19px;font-size:14px}
+:focus-visible{outline:none;box-shadow:0 0 0 2px var(--tinta),0 0 0 5px var(--marca)}
+.btn.peligro{background:var(--rojo)} .btn.peligro:hover{background:#9E0C18}
+.btn.chico{padding:8px 14px;font-size:13.5px}
 .btn-icono{
-  width:34px;height:34px;border-radius:50%;color:var(--gris);
-  display:inline-flex;align-items:center;justify-content:center;font-size:16px;
+  width:34px;height:34px;border-radius:var(--r);color:var(--gris);
+  display:inline-flex;align-items:center;justify-content:center;font-size:17px;
   transition:background .18s, color .18s, transform .09s ease-out;
 }
-.btn-icono:hover{background:rgba(0,0,0,.05);color:var(--texto)}
+.btn-icono:hover{background:var(--marca);color:var(--tinta)}
 /* El 📋 que deja un importe listo para pegar en el sitio del ente. Va pegado
    al número y no compite con él: chico, gris y casi transparente hasta que el
    mouse pasa por la fila. En el teléfono no hay mouse, así que ahí se ve. */
 .btn-copiar{
-  width:26px;height:26px;border-radius:50%;color:var(--gris);font-size:12.5px;
+  width:24px;height:24px;border-radius:4px;color:var(--gris);font-size:13px;
   display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
-  margin-right:5px;opacity:.35;
+  margin-right:4px;opacity:.55;
   transition:opacity .18s, background .18s, color .18s, transform .09s ease-out;
 }
-tr:hover .btn-copiar,.aviso .btn-copiar{opacity:.75}
-.btn-copiar:hover{background:rgba(0,0,0,.06);color:var(--texto);opacity:1}
+tr:hover .btn-copiar,.aviso .btn-copiar{opacity:.9}
+.btn-copiar:hover{background:var(--marca);color:var(--tinta);opacity:1}
 .btn-copiar:active{transform:scale(.9)}
 @media(max-width:640px){ .btn-copiar{opacity:.8;width:30px;height:30px;font-size:14px} }
 
@@ -393,38 +432,38 @@ tr:hover .btn-copiar,.aviso .btn-copiar{opacity:.75}
    una capa que aparece sobre la que uno estaba y se va sin dejar rastro. */
 .bus-fondo{
   position:fixed;inset:0;z-index:9000;display:none;justify-content:center;
-  padding:12vh 16px 16px;background:rgba(0,0,0,.34);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  padding:12vh 16px 16px;background:rgba(20,26,70,.5);
 }
 .bus-fondo.abierto{display:flex}
 .bus-caja{
   width:100%;max-width:620px;max-height:70vh;display:flex;flex-direction:column;
-  background:var(--blanco);border-radius:18px;overflow:hidden;
-  box-shadow:0 24px 60px rgba(0,0,0,.28);
+  background:var(--blanco);border-radius:8px;overflow:hidden;
+  box-shadow:0 24px 60px rgba(20,26,70,.35);
   animation:materializar .18s cubic-bezier(.2,.8,.2,1);
 }
 .bus-campo{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--pelo)}
-.bus-campo span{font-size:17px;opacity:.55}
+.bus-campo span{font-size:18px;color:var(--gris)}
 .bus-campo input{
   flex:1;min-width:0;border:none;outline:none;background:none;
-  font-size:17px;letter-spacing:-.012em;color:var(--texto);font-family:inherit;
+  font-size:18px;font-weight:500;color:var(--texto);font-family:inherit;box-shadow:none;
 }
 .bus-campo kbd{
-  font:inherit;font-size:11px;color:var(--gris2);background:rgba(0,0,0,.05);
-  border-radius:6px;padding:3px 7px;
+  font:inherit;font-size:11px;color:var(--gris);background:var(--fondo);
+  border-radius:4px;padding:3px 7px;
 }
 #buscadorResultados{overflow-y:auto;padding:8px}
 .bus-grupo{
-  font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--gris2);
-  padding:12px 12px 6px;
+  font-size:12.5px;font-weight:600;color:var(--gris);
+  padding:12px 12px 5px;
 }
 .bus-item{
-  display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;cursor:pointer;
+  display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:5px;cursor:pointer;
 }
-.bus-item.elegido{background:var(--azul-bg)}
+.bus-item.elegido{background:var(--marca)}
+.bus-item.elegido .sub{color:var(--tinta)}
 .bus-item .ico{font-size:16px;width:22px;text-align:center}
 .bus-item .crece{flex:1;min-width:0}
-.bus-item .tit{font-size:14.5px;letter-spacing:-.008em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bus-item .tit{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bus-item .sub{font-size:12.5px;letter-spacing:.005em;color:var(--gris);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bus-ayuda{padding:26px 16px;text-align:center;color:var(--gris);font-size:13.5px;line-height:1.6}
 @media(max-width:640px){
@@ -441,25 +480,25 @@ tr:hover .btn-copiar,.aviso .btn-copiar{opacity:.75}
   display:inline-flex;align-items:center;gap:5px;font:inherit;color:inherit;
   padding:0;background:none;border:none;cursor:pointer;letter-spacing:inherit;
 }
-.th-orden .flecha{font-size:10px;opacity:.28;transition:opacity .15s}
+.th-orden .flecha{font-size:10px;opacity:.65;transition:opacity .15s}
 .th-orden:hover{color:var(--texto)}
-.th-orden:hover .flecha{opacity:.6}
-.th-orden.activo{color:var(--texto);font-weight:600}
+.th-orden:hover .flecha{opacity:.8}
+.th-orden.activo{color:var(--texto);font-weight:700}
 .th-orden.activo .flecha{opacity:1;color:var(--azul-link)}
 th.num .th-orden{justify-content:flex-end}
 
 /* La fila de filtros vive dentro del encabezado de la tabla, pegada a la
    columna que filtra: si estuviera arriba en una barra aparte, habría que
    acordarse de cuál corresponde a cuál. */
-.fila-filtros th{padding:8px 10px;background:#FBFBFD;border-bottom:1px solid var(--pelo)}
-.fila-filtros .f-col{
-  width:100%;min-width:74px;padding:6px 10px;font-size:12.5px;letter-spacing:.005em;
-  border:1px solid var(--borde);border-radius:8px;background:var(--blanco);
+.fila-filtros th{padding:5px 8px;background:var(--fondo);border-bottom:1px solid var(--borde)}
+.fila-filtros input,.fila-filtros select{
+  width:100%;min-width:68px;height:28px;padding:0 8px;font-size:12.5px;
+  border:1px solid var(--borde);border-radius:4px;background:var(--blanco);
   color:var(--texto);outline:none;font-family:inherit;
   transition:border-color .15s, box-shadow .15s;
 }
-.fila-filtros select.f-col{padding-right:6px}
-.fila-filtros .f-col:focus{border-color:var(--azul);box-shadow:0 0 0 3px rgba(0,113,227,.2)}
+.fila-filtros select{padding-right:4px}
+.fila-filtros input:focus,.fila-filtros select:focus{border-color:var(--tinta);box-shadow:var(--foco)}
 .fila-filtros .btn-icono{width:28px;height:28px;font-size:13px}
 /* En el celular la tabla se vuelve tarjetas, así que la fila de filtros —que
    es parte del encabezado— se esconde con él. Ahí filtra el buscador de
@@ -470,77 +509,88 @@ th.num .th-orden{justify-content:flex-end}
    primero que uno busca cuando se metió en algún lado— y después quién es y
    cómo está. Abajo, su propia barra de secciones. */
 .volver{
-  display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;
-  color:var(--azul-link);font-size:14px;padding:6px 12px 6px 8px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:4px;margin-bottom:8px;
+  color:var(--azul-link);font-size:14px;font-weight:600;padding:5px 10px 5px 8px;border-radius:4px;
   transition:background .15s;
 }
-.volver:hover{background:var(--azul-bg)}
+.volver:hover{background:var(--marca);color:var(--tinta)}
 .volver:active{opacity:.6}
 
 .cliente-cab{margin-bottom:14px}
 .cab-linea{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
 .cab-linea .crece{flex:1;min-width:220px}
-.cab-linea h2{font-size:24px;letter-spacing:-.024em;line-height:1.2}
+.cab-linea h2{font-size:28px;font-weight:800;letter-spacing:-.018em;line-height:1.15}
 .cab-sub{color:var(--gris);font-size:14px;margin-top:5px}
 
 .cab-datos{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;
-  margin-top:20px;padding-top:18px;border-top:1px solid var(--pelo);
+  margin-top:16px;padding-top:14px;border-top:1px solid var(--pelo);
 }
 .cab-dato .r{color:var(--gris);font-size:12.5px;margin-bottom:5px}
-.cab-dato .v{font-size:20px;font-weight:500;letter-spacing:-.018em;line-height:1.25}
-.cab-dato .v.chico{font-size:14.5px;font-weight:400;letter-spacing:-.008em}
+.cab-dato .v{font-size:21px;font-weight:700;font-stretch:92%;line-height:1.25;font-variant-numeric:tabular-nums}
+.cab-dato .v.chico{font-size:14.5px;font-weight:500;font-stretch:100%}
 .cab-dato .v.rojo{color:var(--rojo)}
 .cab-dato .p{color:var(--gris2);font-size:12px;margin-top:4px}
 .datos-cliente .cab-dato{min-width:0}
 .datos-cliente .cab-dato .v{overflow-wrap:anywhere}
 
-/* Las secciones del cliente: el mismo control segmentado que las solapas de
-   arriba, pero más chico, para que se note que es un nivel más adentro. */
+/* Las secciones de adentro: un nivel más abajo que las solapas, así que no son
+   un señalador sino un trazo de resaltador pasado por encima de la palabra. */
 .sub-tabs{
-  display:flex;gap:4px;overflow-x:auto;margin-bottom:14px;padding-bottom:2px;
+  display:flex;align-items:center;gap:4px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px;
   scrollbar-width:none;
 }
 .sub-tabs::-webkit-scrollbar{display:none}
 .sub-tabs button{
-  padding:7px 15px;border-radius:999px;white-space:nowrap;
-  color:var(--gris);font-size:13.5px;letter-spacing:-.003em;
-  transition:background .18s, color .18s, transform .09s ease-out;
+  padding:6px 10px;border-radius:4px;white-space:nowrap;
+  color:var(--gris);font-size:14.5px;font-weight:500;transition:color .12s;
 }
-.sub-tabs button:hover{background:rgba(0,0,0,.05);color:var(--texto)}
-.sub-tabs button.activo{background:var(--texto);color:#fff;font-weight:500}
-.sub-tabs button:active{transform:scale(.98)}
+.sub-tabs button:hover{color:var(--texto)}
+.sub-tabs button.activo{
+  color:var(--tinta);font-weight:700;
+  background:linear-gradient(transparent 46%,var(--marca) 46% 86%,transparent 86%) 5px 0/calc(100% - 10px) 100% no-repeat;
+}
 /* Quién está elegido, al lado de las vistas que lo usan. */
 .chip-cliente{
-  display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:6px 8px 6px 13px;
-  border-radius:999px;background:var(--azul-bg);color:var(--azul-link);
-  font-size:13px;font-weight:500;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:5px 6px 5px 12px;
+  border-radius:4px;background:var(--tinta);color:#fff;
+  font-size:13px;font-weight:600;white-space:nowrap;
 }
 .chip-cliente button{
-  padding:0 5px;border-radius:999px;color:var(--azul-link);font-size:13px;line-height:1.5;
+  padding:0 6px;border-radius:3px;color:#fff;font-size:13px;line-height:1.5;
 }
-.chip-cliente button:hover{background:rgba(0,113,227,.2)}
+.chip-cliente button:hover{background:var(--marca);color:var(--tinta)}
 
 /* Un recuadro suave adentro de una tarjeta, para los dos cortes del resumen.
    Otra tarjeta blanca adentro de la blanca no se vería. */
-.bloque{background:var(--fondo);border-radius:var(--r2);padding:18px 20px}
-.bloque .r{font-size:12px;color:var(--gris);margin-bottom:8px}
+/* Configuración: tarjetas de alturas muy distintas, acomodadas en columnas para
+   que no queden huecos entre una y otra. */
+#tabConfig > .grid{display:block;columns:400px;column-gap:16px}
+#tabConfig > .grid > .card{break-inside:avoid;margin-bottom:16px}
+.bloque{background:var(--renglon);border-radius:var(--r2);padding:16px 18px}
+.bloque .r{font-size:12.5px;color:var(--gris);margin-bottom:8px}
 
 /* ---------- FORMULARIOS ----------
-   El foco no es una línea más oscura: es un halo blando alrededor del campo,
-   como en macOS. */
-.campo{margin-bottom:18px}
-.campo label{display:block;font-size:13px;color:var(--gris);margin-bottom:7px;font-weight:400;letter-spacing:-.003em}
+   El campo que se está escribiendo queda marcado con el resaltador. */
+.campo{margin-bottom:15px}
+.campo label{display:block;font-size:13px;color:var(--gris);margin-bottom:5px;font-weight:500}
 .campo input[type=text],.campo input[type=email],.campo input[type=number],
 .campo input[type=password],.campo input[type=date],.campo input[type=month],
+.campo input[type=url],.campo input[type=tel],.campo input[type=search],
 .campo select,.campo textarea{
-  width:100%;padding:12px 14px;border:1px solid var(--borde);border-radius:var(--r2);
-  background:var(--blanco);color:var(--texto);outline:none;font-size:15px;letter-spacing:-.008em;
-  transition:border-color .15s, box-shadow .15s;
+  width:100%;padding:9px 12px;border:1px solid var(--borde);border-radius:var(--r2);
+  background:var(--blanco);color:var(--texto);outline:none;font-size:15px;
+  transition:border-color .12s, box-shadow .12s;
 }
+.campo input[type=number]{font-variant-numeric:tabular-nums}
+.campo input:hover,.campo select:hover,.campo textarea:hover{border-color:var(--gris2)}
 .campo input:focus,.campo select:focus,.campo textarea:focus{
-  border-color:var(--azul);box-shadow:0 0 0 4px rgba(0,113,227,.22);
+  border-color:var(--tinta);box-shadow:var(--foco);
 }
+::placeholder{color:var(--gris2);opacity:1}
+/* Un desplegable de los bajos, adentro de un campo: sin esto el relleno del
+   campo le comía la letra y se veía vacío. */
+.campo select.pill{width:auto;padding-top:0;padding-bottom:0}
 .campo textarea{resize:vertical;min-height:110px;font-family:inherit;line-height:1.6}
 /* La letra chica de una explicación. Estaba definida SÓLO adentro de .campo,
    pero se usa en sesenta lugares y en la mitad no hay ningún campo alrededor:
@@ -549,47 +599,63 @@ th.num .th-orden{justify-content:flex-end}
 .ayuda{font-size:12.5px;color:var(--gris2);letter-spacing:.005em;line-height:1.55}
 .campo .ayuda{margin-top:6px}
 .check{display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer;font-size:14.5px;letter-spacing:-.008em}
-.check input{width:18px;height:18px;accent-color:var(--azul);cursor:pointer}
+.check input,.lista-simple input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--azul);cursor:pointer}
 
 /* ---------- TABLAS ----------
-   Encabezado en minúscula y gris: el VERSALITA ESPACIADO es de otra escuela.
-   Acá la jerarquía la da el color, no el tamaño de la caja. */
-.tabla-wrap{overflow-x:auto;border:1px solid var(--pelo);border-radius:14px}
-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--blanco);letter-spacing:-.003em}
+   Papel continuo: un renglón blanco y uno verde. La fila bajo el mouse se
+   resalta entera, que es lo que se hace con el dedo o la regla en un listado. */
+.tabla-wrap{overflow-x:auto;border:1px solid var(--pelo);border-radius:var(--r)}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--blanco)}
 th{
-  text-align:left;padding:12px 15px;background:#FBFBFD;color:var(--gris);
-  font-weight:500;font-size:12.5px;letter-spacing:.005em;
-  border-bottom:1px solid var(--pelo);white-space:nowrap;
+  text-align:left;padding:8px 12px;background:var(--fondo);color:var(--gris);
+  font-weight:600;font-size:13px;font-stretch:92%;
+  border-bottom:1px solid var(--borde);white-space:nowrap;
 }
-td{padding:13px 15px;border-bottom:1px solid rgba(0,0,0,.055);vertical-align:middle}
-tbody tr:last-child td{border-bottom:none}
-tbody tr:hover{background:#FAFAFC}
-.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.mono{font-family:"SF Mono",SFMono-Regular,ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;letter-spacing:0}
+td{padding:7px 12px;vertical-align:middle}
+tbody tr:nth-child(even){background:var(--renglon)}
+tbody tr:hover{background:var(--marca-suave)}
+.num{text-align:right;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* El total de una tabla, como en un libro: raya simple arriba, doble abajo. */
+tbody tr.fila-total,tbody tr.fila-total:hover{background:var(--blanco)}
+.fila-total td{border-top:1.5px solid var(--tinta);padding-top:9px;padding-bottom:9px}
+.fila-total td.num > b,.fila-total td.num > span,.fila-totales .col-deuda b{
+  display:inline-block;padding-bottom:3px;border-bottom:4px double currentColor;
+}
 
-/* ---------- BANDA DE BIENVENIDA DEL INICIO ---------- */
+/* ---------- BANDA DE BIENVENIDA DEL INICIO ----------
+   El encabezado de un listado en papel continuo, con sus agujeritos de
+   arrastre a los costados. Los números que siguen son los renglones de la misma
+   hoja, por eso van pegados. */
 .hero-inicio{
-  position:relative;overflow:hidden;border-radius:var(--r);margin-bottom:18px;
-  padding:32px 34px;color:#fff;display:flex;align-items:center;gap:26px;flex-wrap:wrap;
-  background:#1D1D1F;
+  --margen:30px;
+  position:relative;border-radius:var(--r) var(--r) 0 0;
+  padding:18px calc(var(--margen) + 20px) 16px;display:flex;align-items:center;gap:14px 34px;flex-wrap:wrap;
+  background:var(--renglon2);
 }
-.hero-inicio::before{
-  content:"";position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(circle at 92% -20%, rgba(0,113,227,.62), transparent 62%);
+.hero-inicio > svg{display:none}   /* la marca ya está en la barra */
+.hero-inicio + .grid{border-radius:0 0 var(--r) var(--r);position:relative;padding:0 var(--margen)}
+.hero-inicio::before,.hero-inicio::after,.hero-inicio + .grid::before,.hero-inicio + .grid::after{
+  content:"";position:absolute;top:0;bottom:0;width:var(--margen,30px);pointer-events:none;
+  background:radial-gradient(circle at 50% 50%,var(--mesa) 0 4.5px,transparent 5px) 0 0/100% 21px;
 }
-.hero-inicio > *{position:relative;z-index:1}
+.hero-inicio + .grid{--margen:30px}
+.hero-inicio::before,.hero-inicio + .grid::before{left:0;border-right:1px dashed rgba(20,26,70,.28)}
+.hero-inicio::before,.hero-inicio::after{background-position:0 100%}
+.hero-inicio::after,.hero-inicio + .grid::after{right:0;border-left:1px dashed rgba(20,26,70,.28)}
 .hero-txt{flex:1;min-width:220px}
-.hero-txt h2{font-size:28px;font-weight:600;letter-spacing:-.028em;line-height:1.1;margin-bottom:7px}
-.hero-txt p{font-size:15px;color:rgba(255,255,255,.72);line-height:1.5;letter-spacing:-.008em}
-.hero-dato{
-  background:rgba(255,255,255,.10);border-radius:var(--r2);padding:14px 20px;
-  text-align:center;min-width:118px;
-}
-.hero-dato .n{display:block;font-size:26px;font-weight:600;line-height:1.15;letter-spacing:-.024em}
-.hero-dato .l{display:block;font-size:12px;color:rgba(255,255,255,.65);letter-spacing:.005em;margin-top:4px}
+.hero-txt h2{font-size:32px;font-weight:800;font-stretch:115%;letter-spacing:-.025em;line-height:1.05;margin-bottom:4px}
+.hero-txt p{font-size:15px;color:var(--texto);line-height:1.45}
+.hero-dato{text-align:right}
+.hero-dato .n{display:block;font-size:27px;font-weight:700;font-stretch:88%;line-height:1.1;font-variant-numeric:tabular-nums}
+.hero-dato .l{display:block;font-size:13px;color:var(--gris);margin-top:2px}
 @media(max-width:640px){
-  .hero-inicio{padding:22px;gap:16px}
-  .hero-txt h2{font-size:22px}
+  .hero-inicio,.hero-inicio + .grid{--margen:18px}
+  .hero-inicio::before,.hero-inicio::after,.hero-inicio + .grid::before,.hero-inicio + .grid::after{
+    background-image:radial-gradient(circle at 50% 50%,var(--mesa) 0 3.5px,transparent 4px);
+  }
+  .hero-txt h2{font-size:25px}
+  .hero-dato{text-align:left}
 }
 
 /* ---------- PRESENTACIÓN DE ENTRADA (dos pasos: Mess, después EBD) ----------
@@ -598,9 +664,9 @@ tbody tr:hover{background:#FAFAFC}
 #ebdSplash{
   position:fixed;inset:0;z-index:99999;background:#0A0D14;
   display:flex;align-items:center;justify-content:center;overflow:hidden;
-  opacity:1;transition:opacity .45s ease;cursor:pointer;
+  opacity:1;transition:opacity .45s ease,background .6s ease;cursor:pointer;
 }
-#ebdSplash.paso2{cursor:default}
+#ebdSplash.paso2{cursor:default;background:var(--tinta)}
 #ebdSplash.saliendo{opacity:0;pointer-events:none}
 #ebdSplash .sp-content{
   position:relative;display:flex;flex-direction:column;align-items:center;
@@ -625,20 +691,20 @@ tbody tr:hover{background:#FAFAFC}
   background:linear-gradient(90deg,transparent,rgba(124,92,255,.6),transparent);
   transition:width 1.2s cubic-bezier(.4,0,.2,1);
 }
-#ebdSplash.paso2 .sp-rule{background:linear-gradient(90deg,transparent,rgba(0,113,227,.75),transparent)}
+#ebdSplash.paso2 .sp-rule{background:var(--marca);height:3px}
 #ebdSplash .sp-sub{
   margin-top:10px;font-size:.78rem;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;
   color:#6f6c8a;max-width:88vw;text-align:center;
 }
-#ebdSplash.paso2 .sp-sub{color:rgba(191,216,255,.62)}
+#ebdSplash.paso2 .sp-sub{color:rgba(255,255,255,.78)}
 #ebdSplash .sp-enter{
-  margin-top:32px;padding:10px 26px;border:1px solid rgba(255,255,255,.3);background:transparent;
-  color:#fff;font-size:13px;letter-spacing:-.003em;border-radius:999px;cursor:pointer;
+  margin-top:32px;padding:12px 26px;border:0;background:var(--marca);
+  color:var(--tinta);font-size:15px;font-weight:700;border-radius:var(--r);cursor:pointer;
   opacity:0;pointer-events:none;transition:opacity .5s ease,border-color .2s,color .2s,background .2s;
 }
 #ebdSplash.paso2 .sp-enter{opacity:1;pointer-events:auto}
 #ebdSplash .sp-enter:hover,#ebdSplash .sp-enter:focus-visible{
-  border-color:transparent;color:#fff;background:var(--azul);outline:none;
+  background:#fff;outline:none;
 }
 #ebdSplash .sp-pista{
   position:absolute;bottom:28px;left:0;right:0;text-align:center;
@@ -656,65 +722,64 @@ tbody tr:hover{background:#FAFAFC}
   position:sticky;left:0;z-index:2;background:var(--blanco);
   min-width:210px;max-width:210px;box-shadow:1px 0 0 var(--pelo);
 }
-.dobleentrada th.cli{background:#FBFBFD;z-index:3}
-.dobleentrada tbody tr:hover td.cli{background:#FAFAFC}
+.dobleentrada th.cli{background:var(--fondo);z-index:3}
+.dobleentrada tbody tr:nth-child(even) td.cli{background:var(--renglon)}
+.dobleentrada tbody tr:hover td.cli{background:var(--marca-suave)}
 .dobleentrada th.mes{text-align:center;width:62px;padding:10px 4px}
-.dobleentrada td.mes{text-align:center;padding:5px 4px}
+.dobleentrada td.mes{text-align:center;padding:3px 2px}
 /* La fila de totales: se lee como parte del cuadro pero se distingue de un
    cliente. El sticky de la primera columna la acompaña. */
-.dobleentrada tr.fila-totales td{background:var(--fondo);border-top:2px solid var(--pelo)}
-.dobleentrada tr.fila-totales td.cli{background:var(--fondo)}
+.dobleentrada tr.fila-totales td{background:var(--blanco);border-top:1.5px solid var(--tinta);padding-top:9px;padding-bottom:9px}
+.dobleentrada tbody tr.fila-totales td.cli{background:var(--blanco)}
 .dobleentrada tr.fila-totales td.mes{font-size:12px;line-height:1.25}
-.dobleentrada tr.fila-totales .m{display:block;font-size:10px;color:var(--gris);font-weight:400}
+.dobleentrada tr.fila-totales .m{display:block;font-size:11px;font-stretch:85%;color:var(--gris);font-weight:400}
 .celda{
-  display:block;width:100%;border-radius:9px;padding:7px 3px;
-  font-size:11.5px;font-weight:500;line-height:1.25;cursor:pointer;letter-spacing:.005em;
-  border:1px solid transparent;transition:transform .14s ease-out, box-shadow .14s;
+  display:block;width:100%;border-radius:4px;padding:4px 3px;
+  font-size:12.5px;font-weight:700;font-stretch:88%;line-height:1.2;cursor:pointer;
+  font-variant-numeric:tabular-nums;
 }
-.celda:hover{transform:translateY(-1px);box-shadow:var(--sombra)}
-.celda .m{display:block;font-size:10px;opacity:.75;font-weight:400}
+.celda:hover{box-shadow:inset 0 0 0 2px var(--tinta)}
+.celda .m{display:block;font-size:11px;font-weight:500}
 .c-pago{background:var(--verde-bg);color:var(--verde)}
 .c-debe{background:var(--rojo-bg);color:var(--rojo)}
-.c-porv{background:var(--amar-bg);color:var(--amar)}
-.c-nada{background:var(--fondo);color:var(--gris2);cursor:default}
-.c-nada:hover{transform:none;box-shadow:none}
-.c-parc{background:rgba(255,149,0,.17);color:var(--amar)}
-.col-deuda{background:rgba(255,59,48,.04);font-weight:500}
+.c-porv{background:#FFF1A6;color:#6B5200}
+.c-nada{background:rgba(20,26,70,.05);color:var(--gris2);cursor:default}
+.c-nada:hover{box-shadow:none}
+.c-parc{background:var(--amar-bg);color:var(--amar)}
+.col-deuda{font-weight:500}
 
 /* ---------- BADGES / SEMAFORO ---------- */
 .badge{
-  display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;
-  font-size:12px;font-weight:500;white-space:nowrap;letter-spacing:.005em;
+  display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:4px;
+  font-size:12.5px;font-weight:600;font-stretch:94%;line-height:1.3;white-space:nowrap;
 }
 .b-verde{background:var(--verde-bg);color:var(--verde)}
 .b-amar{background:var(--amar-bg);color:var(--amar)}
 .b-rojo{background:var(--rojo-bg);color:var(--rojo)}
-.b-azul{background:var(--azul-bg);color:var(--azul-link)}
+.b-azul{background:var(--arca-bg);color:#07508F}
 .b-viol{background:var(--violeta-bg);color:var(--violeta)}
-.b-gris{background:rgba(0,0,0,.06);color:var(--gris)}
+.b-gris{background:rgba(20,26,70,.08);color:var(--gris)}
 .punto{width:8px;height:8px;border-radius:50%;display:inline-block}
-.p-verde{background:#34C759} .p-amar{background:#FF9500} .p-rojo{background:#FF3B30}
+.p-verde{background:#2E9E55} .p-amar{background:#F08A1C} .p-rojo{background:#D9202E}
 
 .cat-chip{
   display:inline-flex;align-items:center;justify-content:center;
-  width:30px;height:30px;border-radius:9px;font-weight:600;font-size:14px;letter-spacing:-.02em;
-  background:var(--azul-bg);color:var(--azul-link);
+  width:28px;height:28px;border-radius:4px;font-weight:700;font-size:14px;
+  background:var(--blanco);color:var(--tinta);box-shadow:inset 0 0 0 1px var(--borde);
 }
-.cat-chip.sube{background:var(--rojo-bg);color:var(--rojo)}
-.cat-chip.baja{background:var(--verde-bg);color:var(--verde)}
-.cat-chip.fuera{background:var(--texto);color:#fff}
+.cat-chip.sube{background:var(--rojo-bg);color:var(--rojo);box-shadow:inset 0 0 0 1.5px var(--rojo)}
+.cat-chip.baja{background:var(--verde-bg);color:var(--verde);box-shadow:inset 0 0 0 1.5px var(--verde)}
+.cat-chip.fuera{background:var(--tinta);color:#fff}
 
 /* barra de avance hacia el tope de la categoria */
-.barra{height:6px;background:rgba(0,0,0,.08);border-radius:999px;overflow:hidden;min-width:90px}
-.barra i{display:block;height:100%;border-radius:999px;transition:width .4s}
-.barra i.ok{background:#34C759} .barra i.warn{background:#FF9500} .barra i.bad{background:#FF3B30}
+.barra{height:8px;background:rgba(20,26,70,.12);border-radius:2px;overflow:hidden;min-width:90px}
+.barra i{display:block;height:100%;transition:width .4s}
+.barra i.ok{background:#2E9E55} .barra i.warn{background:#F08A1C} .barra i.bad{background:#D9202E}
 
 /* ---------- MODAL ---------- */
-/* El fondo se oscurece y además desenfoca: empuja hacia atrás lo que quedó
-   abierto en vez de solo taparlo con un velo gris. */
+/* El fondo se tiñe de tinta: empuja hacia atrás lo que quedó abierto. */
 .modal-fondo{
-  position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:8000;
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  position:fixed;inset:0;background:rgba(20,26,70,.55);z-index:8000;
   display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto;
   opacity:0;transition:opacity .18s ease-out;
 }
@@ -726,8 +791,8 @@ tbody tr:hover{background:#FAFAFC}
    ahí sube desde abajo y se va para abajo (ver el @media del final). */
 @keyframes subirHoja{ from{transform:translateY(100%)} to{transform:none} }
 .modal{
-  background:var(--blanco);border-radius:20px;width:100%;max-width:760px;
-  box-shadow:0 24px 60px rgba(0,0,0,.24);
+  background:var(--blanco);border-radius:8px;width:100%;max-width:760px;
+  box-shadow:0 24px 60px rgba(20,26,70,.35);
   animation:materializar .22s cubic-bezier(.2,.8,.2,1);
   transition:opacity .22s ease-in, transform .22s ease-in;
 }
@@ -764,8 +829,8 @@ tbody tr:hover{background:#FAFAFC}
      aparece una sombra por encima. Quieta ocupa la pantalla entera y las
      esquinas rectas son las correctas; en la mano es una hoja apoyada sobre
      lo de atrás, y eso se ve. */
-  border-radius:18px 18px 0 0;
-  box-shadow:0 -14px 44px rgba(0,0,0,.20);
+  border-radius:12px 12px 0 0;
+  box-shadow:0 -14px 44px rgba(20,26,70,.28);
 }
 .modal-fondo.arrastrando{transition:none}
 .hoja-agarre{
@@ -777,11 +842,11 @@ tbody tr:hover{background:#FAFAFC}
   background:var(--borde);transition:background .15s, transform .15s;
 }
 .hoja-agarre:active::before{background:var(--gris2);transform:scaleX(1.12)}
-.modal-head{padding:26px 28px 0;display:flex;align-items:flex-start;gap:12px}
-.modal-head h3{font-size:22px;letter-spacing:-.024em;flex:1}
-.modal-body{padding:22px 28px}
+.modal-head{padding:18px 24px 14px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid var(--pelo)}
+.modal-head h3{font-size:21px;flex:1}
+.modal-body{padding:20px 24px}
 .modal-pie{
-  padding:18px 28px 24px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;
+  padding:14px 24px 18px;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;
   border-top:1px solid var(--pelo);margin-top:6px;
 }
 
@@ -791,15 +856,14 @@ tbody tr:hover{background:#FAFAFC}
    abajo para que no haya forma de no verla. */
 #barraVersion{
   display:none;position:sticky;top:0;z-index:200;
-  background:#FF9500;color:#1D1D1F;
-  padding:11px 20px;font-size:14px;letter-spacing:-.008em;
-  display:none;align-items:center;gap:12px;flex-wrap:wrap;
+  background:var(--marca);color:var(--tinta);
+  padding:11px 20px;font-size:14px;align-items:center;gap:12px;flex-wrap:wrap;
 }
 #barraVersion.ver{display:flex}
 #barraVersion b{font-weight:600}
 #barraVersion button{
-  background:#1D1D1F;color:#fff;border-radius:999px;padding:7px 16px;font-size:13.5px;
-  letter-spacing:-.003em;transition:transform .09s ease-out;
+  background:var(--tinta);color:#fff;border-radius:var(--r);padding:8px 16px;font-size:13.5px;font-weight:600;
+  transition:transform .09s ease-out;
 }
 #barraVersion button:active{transform:scale(.97)}
 
@@ -822,8 +886,8 @@ tbody tr:hover{background:#FAFAFC}
 /* El CUIT al lado del nombre, en Liquidación. Es un botón porque tocarlo lo
    copia, así que se tiene que leer entero y no partirse en dos renglones. */
 .cuit-cli{
-  display:inline-flex;align-items:center;gap:7px;padding:3px 0;white-space:nowrap;
-  font-size:13px;font-weight:400;letter-spacing:0;color:var(--gris);
+  display:inline-flex;align-items:center;gap:6px;padding:0;line-height:1.3;white-space:nowrap;
+  font-size:13px;font-weight:400;font-stretch:94%;color:var(--gris);
   background:none;border:none;cursor:pointer;font-variant-numeric:tabular-nums;
 }
 .cuit-cli:hover{color:var(--azul-link)}
@@ -839,8 +903,8 @@ tbody tr:hover{background:#FAFAFC}
 #fabAsistente{
   position:fixed;right:22px;bottom:22px;z-index:8400;
   width:58px;height:58px;border-radius:50%;
-  background:linear-gradient(160deg,#0A3D96,#05215C);
-  box-shadow:0 6px 22px rgba(5,33,92,.38), 0 1px 3px rgba(0,0,0,.2);
+  background:var(--tinta);
+  box-shadow:0 0 0 2px var(--blanco),0 6px 20px rgba(20,26,70,.35);
   display:none;align-items:center;justify-content:center;cursor:pointer;
   transition:transform .16s cubic-bezier(.2,.8,.2,1), box-shadow .16s, opacity .2s;
 }
@@ -848,7 +912,7 @@ tbody tr:hover{background:#FAFAFC}
    se prende desde el mismo lugar que muestra la app, no con un selector
    descendiente que nunca iba a matchear. */
 #fabAsistente.ver{display:flex}
-#fabAsistente:hover{transform:scale(1.06);box-shadow:0 10px 30px rgba(5,33,92,.45)}
+#fabAsistente:hover{transform:scale(1.06);box-shadow:0 0 0 2px var(--blanco),0 10px 28px rgba(20,26,70,.45)}
 #fabAsistente:active{transform:scale(.95)}
 /* Mientras se arrastra no hay transición: si no, el botón "persigue" al dedo
    con retraso y se siente pegajoso. */
@@ -861,9 +925,8 @@ tbody tr:hover{background:#FAFAFC}
 #fabAsistente.tapado{display:none}
 #fabAsistente .chispa{
   position:absolute;top:-3px;right:-3px;width:22px;height:22px;border-radius:50%;
-  background:var(--azul);color:#fff;font-size:11px;
+  background:var(--marca);color:var(--tinta);font-size:12px;
   display:flex;align-items:center;justify-content:center;
-  box-shadow:0 2px 6px rgba(0,0,0,.25);
 }
 @media(max-width:640px){
   #fabAsistente{width:52px;height:52px;right:16px;bottom:16px}
@@ -875,64 +938,65 @@ tbody tr:hover{background:#FAFAFC}
    pantalla, y un modal taparía justo lo que se está preguntando. */
 #panelAsistente{
   position:fixed;top:0;right:0;bottom:0;width:420px;max-width:100vw;z-index:8500;
-  background:rgba(255,255,255,.92);
-  backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
-  border-left:1px solid var(--pelo);box-shadow:-8px 0 40px rgba(0,0,0,.10);
+  background:var(--blanco);
+  border-left:1px solid var(--pelo);
   display:flex;flex-direction:column;
   transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1);
 }
-#panelAsistente.abierto{transform:none}
+#panelAsistente.abierto{transform:none;box-shadow:-8px 0 40px rgba(20,26,70,.18)}
 #panelAsistente .as-head{
   padding:16px 20px;border-bottom:1px solid var(--pelo);display:flex;align-items:center;gap:10px;
 }
-#panelAsistente .as-head h3{font-size:17px;flex:1;letter-spacing:-.02em}
+#panelAsistente .as-head h3{font-size:18px;flex:1}
 #asChat{flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
-.as-msg{max-width:88%;padding:11px 14px;border-radius:16px;font-size:14px;line-height:1.5;letter-spacing:-.003em;white-space:pre-wrap}
-.as-msg.yo{align-self:flex-end;background:var(--azul);color:#fff;border-bottom-right-radius:5px}
-.as-msg.ia{align-self:flex-start;background:var(--fondo);color:var(--texto);border-bottom-left-radius:5px}
+.as-msg{max-width:88%;padding:11px 14px;border-radius:8px;font-size:14px;line-height:1.5;white-space:pre-wrap}
+.as-msg.yo{align-self:flex-end;background:var(--azul);color:#fff;border-bottom-right-radius:2px}
+.as-msg.ia{align-self:flex-start;background:var(--fondo);color:var(--texto);border-bottom-left-radius:2px}
 .as-msg.error{align-self:flex-start;background:var(--rojo-bg);color:var(--rojo)}
 .as-pie{padding:14px 20px;border-top:1px solid var(--pelo);display:flex;gap:9px;align-items:flex-end}
 .as-pie textarea{
   flex:1;resize:none;min-height:42px;max-height:130px;padding:11px 14px;font-size:14.5px;
   border:1px solid var(--borde);border-radius:var(--r2);outline:none;font-family:inherit;letter-spacing:-.008em;
 }
-.as-pie textarea:focus{border-color:var(--azul);box-shadow:0 0 0 4px rgba(0,113,227,.22)}
+.as-pie textarea:focus{border-color:var(--tinta);box-shadow:var(--foco)}
 .as-sug{display:flex;gap:7px;flex-wrap:wrap;padding:0 20px 14px}
 .as-sug button{
-  font-size:12.5px;padding:6px 12px;border-radius:999px;background:var(--fondo);
-  color:var(--texto);letter-spacing:.005em;
+  font-size:13px;padding:6px 12px;border-radius:4px;background:var(--fondo);
+  color:var(--texto);
 }
-.as-sug button:hover{background:rgba(0,0,0,.09)}
+.as-sug button:hover{background:var(--marca)}
 @media(max-width:640px){ #panelAsistente{width:100vw} }
 
 /* ---------- VARIOS ---------- */
-.vacio{text-align:center;padding:60px 20px;color:var(--gris);font-size:15px;letter-spacing:-.008em}
-.vacio .ico{font-size:44px;margin-bottom:12px;opacity:.3}
+.vacio{text-align:center;padding:48px 20px;color:var(--gris);font-size:15px}
+.vacio .ico{font-size:44px;line-height:1.2;margin-bottom:10px;color:var(--azul-link)}
 .aviso{
-  padding:15px 17px;border-radius:var(--r2);font-size:13.5px;margin-bottom:16px;
-  display:flex;gap:11px;align-items:flex-start;line-height:1.5;letter-spacing:-.003em;
+  padding:11px 14px;border-radius:var(--r2);font-size:14px;margin-bottom:14px;
+  display:flex;gap:10px;align-items:flex-start;line-height:1.5;
 }
-.aviso.info{background:var(--azul-bg);color:#0040DD}
+.aviso > span:first-child{font-size:16px;line-height:1.35}
+.aviso.info{background:#EBEDF9;color:var(--texto)}
+.aviso.info > span:first-child{color:var(--azul-link)}
 .aviso.warn{background:var(--amar-bg);color:var(--amar)}
 .aviso.bad{background:var(--rojo-bg);color:var(--rojo)}
 .aviso.ok{background:var(--verde-bg);color:var(--verde)}
-.aviso b{font-weight:600}
+.aviso b{font-weight:700}
+.aviso > .crece{flex:1;min-width:0}
 
 #toast{
   position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(120px);
-  background:rgba(29,29,31,.88);color:#fff;padding:14px 22px;border-radius:14px;
-  backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
-  font-size:14px;letter-spacing:-.008em;z-index:9500;transition:transform .28s cubic-bezier(.2,.8,.2,1);
-  max-width:88vw;box-shadow:0 8px 30px rgba(0,0,0,.3);
+  background:var(--tinta);color:#fff;padding:13px 20px;border-radius:var(--r);
+  font-size:14.5px;font-weight:500;z-index:9500;transition:transform .28s cubic-bezier(.2,.8,.2,1);
+  max-width:88vw;box-shadow:0 8px 30px rgba(20,26,70,.35);
 }
 #toast.ver{transform:translateX(-50%) translateY(0)}
-#toast.error{background:rgba(215,0,21,.92)}
-#toast.ok{background:rgba(36,138,61,.92)}
+#toast.error{background:var(--rojo)}
+#toast.ok{background:var(--verde)}
 
-/* La fila de filtros usa las mismas pastillas que la de arriba (ver .pill):
+/* La fila de filtros usa los mismos campos que la de arriba (ver .pill):
    antes tenía su propio estilo, parecido pero no igual, y las dos filas de una
    misma pantalla no terminaban de alinearse. */
-.filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.filtros{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .filtros input[type=text]{min-width:230px}
 /* «Desde» y «Hasta» pegados a su campo: sueltos, dos meses seguidos no se
    sabe cuál es cuál. */
@@ -940,12 +1004,12 @@ tbody tr:hover{background:#FAFAFC}
 .rango > span{color:var(--gris);font-size:13px;letter-spacing:-.003em}
 
 .dropzone{
-  border:1.5px dashed var(--borde);border-radius:var(--r);padding:44px 20px;text-align:center;
-  color:var(--gris);transition:.18s;cursor:pointer;background:var(--fondo);
-  font-size:14.5px;letter-spacing:-.008em;
+  border:1.5px dashed var(--borde);border-radius:var(--r);padding:32px 20px;text-align:center;
+  color:var(--gris);transition:background .12s,border-color .12s;cursor:pointer;background:var(--fondo);
+  font-size:14.5px;
 }
-.dropzone:hover,.dropzone.encima{border-color:var(--azul);background:var(--azul-bg);color:var(--azul-link)}
-.dropzone .ico{font-size:40px;margin-bottom:10px;opacity:.45}
+.dropzone:hover,.dropzone.encima{border-color:var(--tinta);background:var(--marca-suave);color:var(--tinta)}
+.dropzone .ico{font-size:36px;line-height:1.2;margin-bottom:8px;color:var(--azul-link)}
 
 /* La carpeta de un mes: el encabezado con el mes y los botones, y abajo la
    lista de papeles. Separadas por aire y no por una caja más: la ficha ya está
@@ -963,27 +1027,32 @@ tbody tr:hover{background:#FAFAFC}
 
 .lista-simple{list-style:none}
 .lista-simple li{
-  display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid rgba(0,0,0,.055);
-  font-size:13.5px;letter-spacing:-.003em;
+  display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:3px;
+  font-size:14px;line-height:1.35;
 }
-.lista-simple li:last-child{border-bottom:none}
+.lista-simple li:nth-child(odd){background:var(--renglon)}
+.lista-simple li:hover{background:var(--marca-suave)}
 .lista-simple .crece{flex:1;min-width:0}
-.lista-simple .tit{font-weight:500}
-.lista-simple .sub{color:var(--gris);font-size:12.5px}
+.lista-simple .tit{font-weight:600}
+.lista-simple .sub{color:var(--gris);font-size:13px;font-variant-numeric:tabular-nums}
 /* Lo liquidado se tacha. No se esconde: ver lo hecho al lado de lo que falta
    es la mitad de para qué sirve una lista así. */
 .lista-simple li.hecho .tit{text-decoration:line-through;color:var(--gris);font-weight:400}
-.lista-simple li.hecho{opacity:.72}
+.lista-simple li.hecho .sub{color:var(--gris2)}
 .lista-simple li .nombre-boton{
   background:none;border:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;
 }
 .lista-simple li .nombre-boton:hover{color:var(--azul-link)}
-.lista-liq{max-height:420px;overflow-y:auto}
+/* La lista del mes se reparte en columnas: con una sola, la mitad de la
+   pantalla quedaba en blanco y había que bajar para ver el resto. */
+#homeLiqMes{max-height:460px;overflow-y:auto}
+.lista-liq{columns:340px;column-gap:14px}
+.lista-liq li{break-inside:avoid}
 
-/* Título de sección: en minúscula y con peso, no versalita espaciada */
+/* Título de sección: con la raya de tinta debajo, como en una planilla */
 .seccion-tit{
-  font-size:15px;letter-spacing:-.018em;color:var(--texto);
-  font-weight:600;margin:26px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--pelo);
+  font-size:16px;color:var(--texto);
+  font-weight:700;font-stretch:106%;margin:24px 0 12px;padding-bottom:7px;border-bottom:1.5px solid var(--tinta);
 }
 .seccion-tit:first-child{margin-top:0}
 
@@ -992,18 +1061,18 @@ tbody tr:hover{background:#FAFAFC}
    un título y una rayita entre uno y otro, al bajar se perdía en cuál se
    estaba cargando. Cada uno va en su recuadro, con el nombre en una franja del
    mismo color que su etiqueta en la lista de clientes. */
-.imp-arca{--imp:var(--azul)}
-.imp-arba{--imp:var(--violeta)}
-.imp-agip{--imp:var(--amar)}
-.imp-municipal{--imp:var(--gris)}
+.imp-arca{--imp:var(--arca)}
+.imp-arba{--imp:var(--arba)}
+.imp-agip{--imp:var(--agip)}
+.imp-municipal{--imp:var(--muni)}
 .imp-bloque{
-  border:2px solid var(--imp);border-radius:var(--r2);margin:0 0 36px;overflow:hidden;
+  border:2px solid var(--imp);border-radius:var(--r2);margin:0 0 28px;overflow:hidden;
 }
 /* Grande y en blanco sobre el color pleno: tiene que leerse de un vistazo
    también con la página achicada en el navegador. */
 .imp-tit{
-  background:var(--imp);color:#fff;padding:13px 18px 14px;
-  font-size:28px;font-weight:700;letter-spacing:-.022em;line-height:1.2;
+  background:var(--imp);color:#fff;padding:10px 18px 11px;
+  font-size:28px;font-weight:800;font-stretch:112%;letter-spacing:-.015em;line-height:1.2;
 }
 .imp-cuerpo{padding:18px 18px 2px}
 .imp-cuerpo input[type=file]{max-width:100%}
@@ -1020,7 +1089,7 @@ tbody tr:hover{background:#FAFAFC}
    una línea del color del impuesto que lo separa de lo del mes. */
 .deudas{border-top:2px dashed var(--imp);margin:6px 0 16px;padding-top:16px}
 .deudas-tit{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:16px;font-weight:600;margin-bottom:12px}
-.deuda{border:1px solid var(--pelo);border-radius:12px;padding:14px 14px 10px;margin-bottom:12px}
+.deuda{border:1px solid var(--borde);border-radius:var(--r2);padding:14px 14px 10px;margin-bottom:12px}
 .deuda .campo{margin-bottom:10px}
 .deuda.pagada .grid{opacity:.5}
 .deuda-pie,.deudas-pie{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1037,12 +1106,18 @@ tbody tr:hover{background:#FAFAFC}
 }
 
 /* En la grilla de todos los clientes: una línea entre columna y columna, y
-   arriba de cada impuesto su color. Las columnas 2 a 5 son los impuestos y la
+   el encabezado de cada impuesto pintado de su color. Las columnas 2 a 5 son los impuestos y la
    6 es el total. En el celular no corre: ahí cada fila es una tarjeta. */
 @media(min-width:641px){
   .grilla-liq tr:not(.fila-filtros) > :nth-child(n+2):nth-child(-n+6),
   .grilla-liq .fila-filtros > :nth-child(n+2):nth-child(-n+3){border-left:1px solid var(--borde)}
-  .grilla-liq th[class*="imp-"]{box-shadow:inset 0 3px 0 var(--imp)}
+  /* El encabezado entero va del color del impuesto, igual que la franja con su
+     nombre cuando se abre la carga. */
+  .grilla-liq th[class*="imp-"],
+  .grilla-liq th[class*="imp-"] .th-orden,
+  .grilla-liq th[class*="imp-"] .th-orden:hover{color:#fff}
+  .grilla-liq th[class*="imp-"]{background:var(--imp);font-size:14.5px;font-weight:700;font-stretch:104%}
+  .grilla-liq th[class*="imp-"] .flecha{color:#fff;opacity:.75}
 }
 
 /* ---------- EN EL CELULAR ----------
@@ -1063,19 +1138,20 @@ tbody tr:hover{background:#FAFAFC}
       riesgo de perder lo cargado.
 */
 @media(max-width:640px){
-  main{padding:16px 14px 92px}   /* abajo: que el asistente no tape el final */
-  .card{padding:18px 16px;border-radius:16px}
+  main{padding:14px 12px 92px}   /* abajo: que el asistente no tape el final */
+  .card{padding:16px 14px}
   .card > h2{font-size:19px}
-  nav.tabs{padding:8px 10px}
   .login-card .titulo{font-size:27px}
 
   /* La barra de arriba */
-  header.top{padding:0 14px;gap:10px}
+  header.top{padding:8px 14px 0;gap:8px}
+  nav.tabs{margin:0 -14px;padding:0 10px;flex-basis:calc(100% + 28px)}
+  header.top .btn-icono{width:40px;height:40px}
   header.top .logo-txt,#verApp{display:none}
   .solo-ancho{display:none}
   /* Sin el texto al lado, el botón de instalar no necesita el ancho de uno. */
   #btnInstalar{padding-left:13px;padding-right:13px}
-  .chip-user{background:none;padding:2px;gap:0}
+  .chip-user{gap:0}
   .chip-user #nombreUser{display:none}
 
   /* Encabezado de tarjeta: el título ocupa su renglón y los botones el de abajo */
@@ -1090,30 +1166,37 @@ tbody tr:hover{background:#FAFAFC}
   .grid{gap:12px}
   .g2,.g3,.g4{grid-template-columns:1fr}
   .grid:has(> .kpi){grid-template-columns:repeat(2,minmax(0,1fr))}
-  .kpi{padding:14px 15px}
-  .kpi .lbl{font-size:12px}
-  .kpi .val{font-size:26px}
-  .kpi .pie{font-size:11.5px}
+  .grid:has(> .kpi){gap:0}
+  .kpi{padding:12px 13px}
+  .kpi .val{font-size:27px}
 
-  .hero-inicio{padding:20px 18px;gap:14px}
-  .hero-dato{min-width:96px;padding:12px 14px}
+  .hero-inicio{padding-top:16px;padding-bottom:14px}
 
   /* Cada fila, una tarjeta */
   .tabla-wrap{border:0;border-radius:0;overflow:visible;background:none}
-  .tabla-wrap table{display:block;width:auto;background:none;font-size:14px}
+  .tabla-wrap table{display:block;width:auto;min-width:0 !important;background:none;font-size:14px}
   .tabla-wrap thead{display:none}
   .tabla-wrap tbody,.tabla-wrap tr,.tabla-wrap td{display:block;width:auto}
   .tabla-wrap tbody tr{
-    background:var(--blanco);border:1px solid var(--pelo);border-radius:14px;
-    padding:4px 14px;margin-bottom:10px;
+    background:var(--blanco);border:1px solid var(--borde);border-radius:var(--r);
+    padding:4px 12px;margin-bottom:10px;
   }
   .tabla-wrap tbody tr:hover{background:var(--blanco)}
+  /* En la tarjeta el nombre es el título: va arriba, entero y sin rótulo. */
+  .tabla-wrap tr:not(.fila-total) td:first-child:has(> .lnk-cliente){
+    justify-content:flex-start;flex-wrap:wrap;gap:2px 10px;text-align:left;font-size:16px;
+  }
+  .tabla-wrap td:first-child:has(> .lnk-cliente)::before{content:none}
+  .tabla-wrap td:first-child:has(> .lnk-cliente) > .celda-cuit,
+  .tabla-wrap td:first-child:has(> .lnk-cliente) > div{flex:1 0 100%;text-align:left}
   .tabla-wrap td{
     display:flex;align-items:center;justify-content:space-between;gap:14px;
-    padding:9px 0;border-bottom:1px solid rgba(0,0,0,.05);
+    padding:8px 0;border-bottom:1px solid var(--pelo);
     text-align:right;white-space:normal;
   }
   .tabla-wrap tr td:last-child{border-bottom:none}
+  .tabla-wrap tr.fila-total{border-top:1.5px solid var(--tinta)}
+  .tabla-wrap .fila-total td{border-top:0;flex-wrap:wrap}
   .tabla-wrap td:empty{display:none}
   .tabla-wrap td::before{
     content:attr(data-label);color:var(--gris);font-size:12.5px;
@@ -1126,11 +1209,12 @@ tbody tr:hover{background:#FAFAFC}
   .tabla-wrap td > input,.tabla-wrap td > select,.tabla-wrap td > textarea{
     flex:0 1 58%;min-width:0;width:auto;
   }
+  .tabla-wrap td > input[type=checkbox]{flex:none;width:24px;height:24px}
 
   /* Modales de pantalla completa, con el pie siempre visible */
   .modal-fondo{padding:0;align-items:stretch}
   .modal,.modal.ancho,.modal.angosto{max-width:none;border-radius:0;display:flex;flex-direction:column}
-  .modal-head{padding:calc(18px + env(safe-area-inset-top,0px)) 18px 0}
+  .modal-head{padding:calc(16px + env(safe-area-inset-top,0px)) 18px 12px}
   .modal-head h3{font-size:19px}
   .modal-body{padding:18px;flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
   .modal-pie{
@@ -1157,8 +1241,24 @@ tbody tr:hover{background:#FAFAFC}
      Lo que hace falta para pegarle con el dedo sin apuntar. Los campos y los
      botones del encabezado medían 40. */
   .filtros input[type=text],.filtros input[type=search],.filtros select,
-  select.pill,.card-head .btn{height:44px}
+  select.pill,input.pill,.card-head .btn{height:44px}
   .filtros input[type=text],.filtros input[type=search]{line-height:42px}
+  .btn-icono{width:44px;height:44px}
+  nav.tabs button,.sub-tabs button{height:44px}
+
+  /* ---------- EL CUADRO DE HONORARIOS ----------
+     Doce meses en doce renglones eran una pantalla y media por cliente, y la
+     tabla obligaba a correr la página de costado. Los meses van de a cuatro. */
+  .dobleentrada{min-width:0}
+  .dobleentrada tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 12px}
+  .dobleentrada th.cli,.dobleentrada td.cli{position:static;min-width:0;max-width:none;box-shadow:none}
+  .dobleentrada tbody tr td,.dobleentrada tbody tr.fila-totales td{padding:0;border:0;background:none}
+  .dobleentrada tbody tr:nth-child(even) td.cli,.dobleentrada tbody tr:hover td.cli{background:none}
+  .dobleentrada td.cli,.dobleentrada td.col-deuda{grid-column:1/-1}
+  .dobleentrada td.cli{padding-bottom:4px !important}
+  .dobleentrada td.mes{width:auto;flex-direction:column;align-items:stretch;gap:2px;text-align:center}
+  .dobleentrada td.mes::before{text-align:center;max-width:none}
+  .dobleentrada td.mes .celda{min-height:40px}
 
   /* El buscador ocupa el renglón entero: con un ancho mínimo de 230px dejaba
      media fila vacía al lado y empujaba el resto para abajo. */
@@ -1399,16 +1499,16 @@ tbody tr:hover{background:#FAFAFC}
       <svg viewBox="10 28 100 64" width="58" height="37" role="img" aria-label="EBD Consultores">
         <defs>
           <linearGradient id="caraH" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#3D8BFF"/><stop offset="1" stop-color="#1A5FD0"/>
+            <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#CBE0FF"/>
           </linearGradient>
           <linearGradient id="cantoH" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#0E3E90"/><stop offset="1" stop-color="#07245E"/>
+            <stop offset="0" stop-color="#0A3D96"/><stop offset="1" stop-color="#05215C"/>
           </linearGradient>
           <linearGradient id="aroH" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stop-color="#0071E3" stop-opacity=".15"/>
-            <stop offset=".32" stop-color="#0071E3" stop-opacity=".85"/>
-            <stop offset=".70" stop-color="#6BA8FF" stop-opacity=".8"/>
-            <stop offset="1" stop-color="#0071E3" stop-opacity=".15"/>
+            <stop offset="0" stop-color="#FFFFFF" stop-opacity=".18"/>
+            <stop offset=".32" stop-color="#FFFFFF" stop-opacity="1"/>
+            <stop offset=".70" stop-color="#B4D5FF" stop-opacity=".92"/>
+            <stop offset="1" stop-color="#FFFFFF" stop-opacity=".18"/>
           </linearGradient>
           <clipPath id="delanteH"><rect x="0" y="63" width="120" height="57"/></clipPath>
         </defs>
@@ -1434,11 +1534,20 @@ tbody tr:hover{background:#FAFAFC}
       </svg>
       <span class="logo-txt">Consultores</span>
     </div>
-    <span id="verApp" title="Versión del sistema que tenés cargada"
-          style="font-size:11.5px;color:var(--gris2);letter-spacing:.005em">&nbsp;</span>
+    <span id="verApp" title="Versión del sistema que tenés cargada">&nbsp;</span>
+    <nav class="tabs" id="navTabs">
+      <button data-tab="tabHome" class="activo">Inicio</button>
+      <button data-tab="tabClientes">Clientes</button>
+      <button data-tab="tabSocios" id="tabBtnSocios">Socios</button>
+      <button data-tab="tabCaja">Caja</button>
+      <button data-tab="tabHonorarios">Honorarios</button>
+      <button data-tab="tabEscalas">Escalas ARCA</button>
+      <button data-tab="tabAlicuotas">Alícuotas IIBB</button>
+      <button data-tab="tabConfig">Configuración</button>
+    </nav>
     <div class="sep"></div>
     <button class="btn sec chico oculto" id="btnInstalar" title="Instalar como aplicación">⬇<span class="solo-ancho"> Instalar app</span></button>
-    <button class="btn-icono" id="btnBandeja" title="Abrir la casilla del estudio">✉️</button>
+    <button class="btn-icono" id="btnBandeja" title="Abrir la casilla del estudio">✉</button>
     <button class="btn-icono" id="btnBuscar" title="Buscar en todo (Ctrl+K)">🔍</button>
     <button class="btn-icono" id="btnBoveda" title="Bóveda de claves">🔒</button>
     <div class="chip-user">
@@ -1447,17 +1556,6 @@ tbody tr:hover{background:#FAFAFC}
     </div>
     <button class="btn gris chico" id="btnSalir">Salir</button>
   </header>
-
-  <nav class="tabs" id="navTabs">
-    <button data-tab="tabHome" class="activo">Inicio</button>
-    <button data-tab="tabClientes">Clientes</button>
-    <button data-tab="tabSocios" id="tabBtnSocios">Socios</button>
-    <button data-tab="tabCaja">Caja</button>
-    <button data-tab="tabHonorarios">Honorarios</button>
-    <button data-tab="tabEscalas">Escalas ARCA</button>
-    <button data-tab="tabAlicuotas">Alícuotas IIBB</button>
-    <button data-tab="tabConfig">Configuración</button>
-  </nav>
 
   <!-- Los municipios cargados, para que escribir el nombre dos veces distinto
        no termine en dos municipios de los cuales uno se queda sin link. -->
@@ -1632,7 +1730,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn sec chico" id="btnExportRecat">Exportar CSV</button>
         </div>
         <div class="aviso info">
-          <span>ℹ️</span>
+          <span>ℹ</span>
           <div id="recatExplica"></div>
         </div>
         <div id="tablaRecat"></div>
@@ -1671,7 +1769,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn chico" id="btnHonActualizar">% Actualizar honorarios</button>
         </div>
         <div class="aviso info">
-          <span>ℹ️</span>
+          <span>ℹ</span>
           <div>Cada celda es un mes. <b>Verde</b> = cobrado, <b>rojo</b> = vencido e impago, <b>amarillo</b> = corresponde pero todavía no vence,
             <b>gris</b> = el cliente no tenía honorario ese mes. Hacé clic en cualquier celda para marcar que pagó, que debe, o un pago parcial.
             Con <b>% Actualizar honorarios</b> subís la tarifa de todos de una vez desde el mes que elijas, sin tocar lo ya cobrado.</div>
@@ -1696,7 +1794,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn" id="btnNuevoSocio">+ Nuevo socio</button>
         </div>
         <div class="aviso info">
-          <span>ℹ️</span>
+          <span>ℹ</span>
           <div>El <b>porcentaje general</b> es la parte que le toca a cada socio sobre todo lo que cobra el estudio;
             entre todos tiene que dar 100%. En el cuadro de abajo tildás qué clientes atiende cada uno:
             si a un cliente <b>no</b> le cargás porcentajes propios, se reparte entre los socios tildados
@@ -1807,7 +1905,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn" id="btnGuardarEscala">Guardar cambios</button>
         </div>
         <div class="aviso info">
-          <span>ℹ️</span>
+          <span>ℹ</span>
           <div>Las escalas se actualizan cada semestre por IPC. Cuando ARCA publique la nueva tabla, creá una <b>nueva vigencia</b> en vez de editar la existente: así los cálculos históricos siguen dando bien.</div>
         </div>
         <div id="avisoRolEscalas"></div>
@@ -1848,7 +1946,7 @@ tbody tr:hover{background:#FAFAFC}
           <button class="btn" id="btnGuardarAlic">Guardar cambios</button>
         </div>
         <div class="aviso info">
-          <span>ℹ️</span>
+          <span>ℹ</span>
           <div>La alícuota de ingresos brutos depende de la <b>actividad</b> —el código NAIIB en ARBA, el NAES en AGIP y en Santa Fe— y la fija cada año la <b>Ley Impositiva</b> de la jurisdicción.
             Por eso la tabla no viene cargada de fábrica: la cargás una vez con el anexo oficial y de ahí en más el sistema saca la alícuota de cada cliente por su código, sin que la escribas cliente por cliente.
             <b>Cargar la tabla</b> toma el Excel del nomenclador, el texto pegado del anexo o un PDF leído con IA.</div>
@@ -1983,7 +2081,7 @@ tbody tr:hover{background:#FAFAFC}
             </select></div>
 
           <div id="cfgIaCloudflare">
-          <div class="aviso info"><span>ℹ️</span><div>Es gratis hasta un tope por día. Si se llega al tope, deja de
+          <div class="aviso info"><span>ℹ</span><div>Es gratis hasta un tope por día. Si se llega al tope, deja de
             leer hasta las 21 y sigue sola: en el plan gratis de Cloudflare no se cobra nada. Cloudflare no guarda lo
             que se le manda ni lo usa para entrenar.
             <div style="margin-top:8px"><b>Cómo se saca la clave:</b>
@@ -2071,7 +2169,7 @@ tbody tr:hover{background:#FAFAFC}
 </div>
 
 <div id="barraVersion" role="status">
-  <span>⬆️</span>
+  <span>⬆</span>
   <div style="flex:1;min-width:200px">Hay una <b>versión nueva</b> del sistema. La que tenés abierta es vieja y puede no tener los últimos arreglos.</div>
   <button type="button" id="btnActualizarYa">Actualizar ahora</button>
 </div>
@@ -2329,7 +2427,7 @@ function guiaBPEnHtml(){
    y desde la ficha del cliente —que ya es un modal— abrir otro se llevaría
    puesto el formulario a medio llenar. */
 function cuerpoGuiaBP(){
-  return '<div class="aviso warn" style="margin-top:0"><span>⚠️</span><div>Los <b>topes cambian todos los años</b>. ' +
+  return '<div class="aviso warn" style="margin-top:0"><span>⚠</span><div>Los <b>topes cambian todos los años</b>. ' +
       "Este texto es el de la guía oficial de ARCA al <b>" + GUIA_BP_FECHA + "</b>" +
       ((ESTADO.config || {}).guiaBP ? " (editado desde Configuración)" : "") +
       ". Antes de presentar, confirmalo contra la guía.</div></div>" +
@@ -3225,7 +3323,7 @@ function cerrarModalPedido(){
 /* ---------- 8. AUTENTICACIÓN Y ARRANQUE ---------- */
 $("btnLogin").onclick = function(){
   var mail = $("loginMail").value.trim(), pass = $("loginPass").value;
-  if (!mail || !pass){ $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>Completá correo y contraseña.</div></div>'; return; }
+  if (!mail || !pass){ $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠</span><div>Completá correo y contraseña.</div></div>'; return; }
   this.disabled = true; this.textContent = "Ingresando…";
   var btn = this;
   auth.signInWithEmailAndPassword(mail, pass).catch(function(e){
@@ -3235,7 +3333,7 @@ $("btnLogin").onclick = function(){
     if (e.code === "auth/too-many-requests") msg = "Demasiados intentos. Esperá unos minutos.";
     if (e.code === "auth/invalid-api-key" || e.code === "auth/configuration-not-found")
       msg = "Falta configurar Firebase en el archivo (variable firebaseConfig).";
-    $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' + esc(msg) + "</div></div>";
+    $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' + esc(msg) + "</div></div>";
     btn.disabled = false; btn.textContent = "Ingresar";
   });
 };
@@ -3247,7 +3345,7 @@ $("btnSalir").onclick = function(){
 
 function arrancarAuth(){
 if (!FIREBASE_OK){
-  $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>Falta configurar Firebase.</b><br>' + FIREBASE_ERROR + "</div></div>";
+  $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>Falta configurar Firebase.</b><br>' + FIREBASE_ERROR + "</div></div>";
   $("btnLogin").disabled = true;
   return;
 }
@@ -3330,7 +3428,7 @@ auth.onAuthStateChanged(function(u){
        las reglas quedaron en "modo bloqueado" y nunca se publicaron. */
     var msg = (e && e.message) || String(e);
     var bloqueado = msg.indexOf("permission_denied") !== -1 || msg.indexOf("PERMISSION_DENIED") !== -1;
-    $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' +
+    $("avisoLogin").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' +
       (bloqueado
         ? "<b>La base está bloqueada.</b><br>Entraste bien, pero Firebase no deja leer ni escribir nada. " +
           "Hay que pegar las reglas de <span class=mono>database.rules.json</span> en " +
@@ -4437,7 +4535,7 @@ function pintarFilasClientes(){
       "<td>" + badgeEstado(an) + "</td>" +
       '<td style="white-space:nowrap">' +
         (puedeEscribir()
-          ? '<button class="btn-icono" onclick="editarCliente(\'' + id + '\')" title="Editar">✏️</button>'
+          ? '<button class="btn-icono" onclick="editarCliente(\'' + id + '\')" title="Editar">✏</button>'
           : "") +
         '<button class="btn-icono" onclick="abrirCliente(\'' + id + '\')" title="Entrar al cliente">📊</button>' +
       "</td></tr>";
@@ -4765,7 +4863,7 @@ function pintarFilasActividades(lista){
       '<input type="text" class="act-cod" value="' + esc(a.codigo || "") +
         '" placeholder="691001" style="flex:1;max-width:130px">' +
       '<button type="button" class="btn-icono" style="margin-top:6px" title="Quitar" ' +
-        'onclick="quitarFilaActividad(' + i + ')">🗑️</button>' +
+        'onclick="quitarFilaActividad(' + i + ')">🗑</button>' +
     "</div>";
   }).join("");
 }
@@ -5208,7 +5306,7 @@ function leerConstancia(){
     if (limpio.length < 40){
       /* Se dice cuántos caracteres salieron: 0 es una imagen de verdad, 20 es
          un PDF raro que sí tiene texto y conviene intentar pegándolo. */
-      $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' +
+      $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' +
         "Abrí el PDF bien (" + r.paginas + (r.paginas === 1 ? " página" : " páginas") + ") pero adentro sólo hay <b>" +
         limpio.length + " caracteres</b> de texto. Es una <b>constancia escaneada</b>: lo que ves es un dibujo, " +
         "no letras, y por eso no hay nada que leer por este camino." +
@@ -5219,7 +5317,7 @@ function leerConstancia(){
     }
     usarTextoConstancia(texto, "el PDF");
   }).catch(function(e){
-    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' + esc(e.message) +
+    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' + esc(e.message) +
       " Probá pegando el texto en el recuadro de abajo.</div></div>";
   });
 }
@@ -5308,21 +5406,21 @@ function leerConstanciaConIA(){
 
     mostrarConstanciaLeida(d, "la IA");
   }).catch(function(e){
-    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' + esc(e.message) + "</div></div>";
+    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' + esc(e.message) + "</div></div>";
   });
 }
 
 /* Interpreta el texto venga de donde venga: del PDF o pegado a mano. */
 function usarTextoConstancia(texto, origen){
   if (_sinTildes(texto).length < 40){
-    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' +
+    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' +
       "Pegá el texto de la constancia en el recuadro: lo que hay es muy corto para buscar algo.</div></div>";
     return;
   }
 
   var d = parsearConstancia(texto);
   if (!d.cuit && !d.razonSocial){
-    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' +
+    $("ctcResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' +
       "Leí " + origen + " pero no reconocí ni el CUIT ni el nombre, así que no parece una constancia " +
       "de inscripción. Probá con <b>✨ Leer con IA</b>, que entiende armados que las reglas fijas no.</div></div>";
     return;
@@ -5543,7 +5641,7 @@ function mostrarConstanciaLeida(d, origen){
       ". Esto es lo que encontré:</div></div>" +
     '<div class="tabla-wrap"><table><tbody>' + filas + "</tbody></table></div>" +
     (d.cuitDudoso
-      ? '<div class="aviso warn" style="margin-top:12px"><span>⚠️</span><div>Ese CUIT <b>no pasa el dígito ' +
+      ? '<div class="aviso warn" style="margin-top:12px"><span>⚠</span><div>Ese CUIT <b>no pasa el dígito ' +
         "verificador</b>. Puede ser que lo haya leído mal: revisalo contra la constancia antes de guardar.</div></div>"
       : "") +
     (d.faltantes.length
@@ -6203,7 +6301,7 @@ function pintarArchivosDeLaFicha(id){
     }
     cont.innerHTML = cabecera + grupos.map(function(g, gi){ return bloqueMesPapeles(id, g, gi); }).join("");
   }).catch(function(e){
-    if ($("fcArchivos")) $("fcArchivos").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' +
+    if ($("fcArchivos")) $("fcArchivos").innerHTML = '<div class="aviso bad"><span>⚠</span><div>' +
       esc(explicarError(e)) + "</div></div>";
   });
 }
@@ -6288,9 +6386,9 @@ function bloqueMesPapeles(clienteId, g, gi){
         '<div class="crece"><div class="tit mono" style="overflow:hidden;text-overflow:ellipsis">' + esc(it.nombre) + "</div>" +
           (it.nota ? '<div class="sub">' + esc(it.nota) + "</div>" : "") + "</div>" +
         '<button class="btn-icono" title="Ver" onclick="verPapelDeLaFicha(' + gi + "," + ii + ')">📄</button>' +
-        '<button class="btn-icono" title="Descargar" onclick="bajarPapelDeLaFicha(' + gi + "," + ii + ')">⬇️</button>' +
+        '<button class="btn-icono" title="Descargar" onclick="bajarPapelDeLaFicha(' + gi + "," + ii + ')">⬇</button>' +
         (puede ? '<button class="btn-icono" title="Borrar" onclick="pedirBorrarPapelDeLaFicha(this,' +
-          gi + "," + ii + ')">🗑️</button>' : "") +
+          gi + "," + ii + ')">🗑</button>' : "") +
       "</li>";
     }).join("") + "</ul></div>";
 }
@@ -6743,7 +6841,7 @@ function mandarConAdjuntos(clienteId, periodo, c, items, pestana){
              manda un correo que promete un papel que no está. */
           toast(adj.length + (adj.length === 1 ? " papel adjuntado" : " papeles adjuntados") +
             ": el borrador quedó en Gmail, revisalo y mandalo" +
-            (fallaron.length ? " · ⚠️ NO pude leer " + fallaron.length + ": " + fallaron.join(", ") +
+            (fallaron.length ? " · ⚠ NO pude leer " + fallaron.length + ": " + fallaron.join(", ") +
                                " — adjuntalos a mano" : ""),
             fallaron.length ? "error" : "ok");
         });
@@ -6864,7 +6962,7 @@ function bajarZipDelMes(clienteId, periodo, items){
     /* Lo mismo que al adjuntar: si alguno no se pudo leer, el .zip sale sin él
        y hay que decirlo, porque el texto del mail lo nombra igual. */
     if (fallaron.length){
-      toast("⚠️ No pude leer " + fallaron.length + " papel" + (fallaron.length === 1 ? "" : "es") +
+      toast("⚠ No pude leer " + fallaron.length + " papel" + (fallaron.length === 1 ? "" : "es") +
             ": " + fallaron.join(", ") + " — no van en el .zip", "error");
     }
     var nombres = _nombresSinRepetir(adj.map(function(a){ return a.nombre; }));
@@ -7331,12 +7429,12 @@ function vistaRecatCliente(id, c){
       (m ? celdaMontoCopiable(m, "Facturado del mes")
          : '<td class="num" style="color:var(--amar)">sin cargar</td>') + "</tr>";
   });
-  html += '<tr style="background:var(--fondo)"><td><b>Total de los 12 meses</b></td>' +
+  html += '<tr class="fila-total"><td><b>Total de los 12 meses</b></td>' +
     celdaMontoCopiable(suma, "Facturado 12 meses") + "</tr>";
   html += "</tbody></table></div>";
 
   if (faltan){
-    html += '<div class="aviso warn" style="margin-top:12px"><span>⚠️</span><div>' +
+    html += '<div class="aviso warn" style="margin-top:12px"><span>⚠</span><div>' +
       (faltan === 1 ? "Falta un mes sin cargar" : "Faltan " + faltan + " meses sin cargar") +
       ". El total de arriba —y la categoría que sale de él— están incompletos. " +
       '<a href="#" onclick="importarComprobantesDe(\'' + id + '\');return false;">Importar comprobantes</a></div></div>';
@@ -7351,9 +7449,9 @@ function vistaRecatCliente(id, c){
 function vistaMailsCliente(id, c){
   var correos = mailsDe(c);
   var html = correos.length
-    ? '<div class="aviso info"><span>✉️</span><div>Los mails de este cliente van a <b>' +
+    ? '<div class="aviso info"><span>✉</span><div>Los mails de este cliente van a <b>' +
       esc(correos.join(" · ")) + "</b>.</div></div>"
-    : '<div class="aviso warn"><span>⚠️</span><div>Este cliente <b>no tiene correo cargado</b>, así que no se le puede mandar nada. ' +
+    : '<div class="aviso warn"><span>⚠</span><div>Este cliente <b>no tiene correo cargado</b>, así que no se le puede mandar nada. ' +
       "Cargalo con <b>Editar</b>, arriba.</div></div>";
 
   var set = {};
@@ -7372,7 +7470,7 @@ function vistaMailsCliente(id, c){
         ? '<span class="badge b-verde">Enviado ' + esc((liq.fechaEnvio || "").slice(0,10).split("-").reverse().join("/")) + "</span>"
         : (insigniaBorrador(liq) || '<span class="badge b-gris">Sin enviar</span>')) + "</td>" +
       '<td style="white-space:nowrap">' +
-        '<button type="button" class="btn-icono" title="Ver el mail" onclick="verMail(\'' + id + "','" + p + '\')">👁️</button>' +
+        '<button type="button" class="btn-icono" title="Ver el mail" onclick="verMail(\'' + id + "','" + p + '\')">👁</button>' +
         '<button type="button" class="btn-icono" title="Abrir en Gmail (sin adjuntos)" onclick="abrirEnGmail(\'' + id + "','" + p + '\')">📧</button>' +
         '<button type="button" class="btn-icono" title="Mandar con los papeles del mes adjuntos" onclick="enviarPapelesDelMes(\'' +
           id + "','" + p + '\')">📎</button>' +
@@ -7642,7 +7740,7 @@ function seguirConLasFilas(filas, clienteId, nombreArchivo, origen, tipoForzado)
     var m = mapearColumnas(headers).mapa;
 
     if (m.fecha === undefined || m.total === undefined){
-      $("impResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No reconozco las columnas del archivo.</b><br>' +
+      $("impResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No reconozco las columnas del archivo.</b><br>' +
         'Necesito al menos una columna de fecha y una de importe total. Encabezados encontrados:<br>' +
         '<span class="mono">' + esc(headers.join(" | ")) + "</span></div></div>";
       return;
@@ -7698,7 +7796,7 @@ function seguirConLasFilas(filas, clienteId, nombreArchivo, origen, tipoForzado)
     }
 
     if (!registros.length){
-      $("impResultado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>No se pudo leer ninguna fila válida.</div></div>';
+      $("impResultado").innerHTML = '<div class="aviso bad"><span>⚠</span><div>No se pudo leer ninguna fila válida.</div></div>';
       return;
     }
     mostrarPreviewImportacion(clienteId, tipo, registros, errores, nombreArchivo);
@@ -7778,7 +7876,7 @@ function mostrarPreviewImportacion(clienteId, tipo, registros, errores, nombreAr
       '<td class="num"><b>' + pesos(porPeriodo[p].monto) + "</b></td>" +
       '<td class="num" style="color:var(--gris)">' + (ya ? pesos(ya) : "—") + "</td></tr>";
   });
-  html += '<tr style="background:var(--fondo)"><td><b>Total</b></td><td class="num"><b>' + registros.length +
+  html += '<tr class="fila-total"><td><b>Total</b></td><td class="num"><b>' + registros.length +
     '</b></td><td class="num"><b>' + pesos(totalGeneral) + "</b></td><td></td></tr>";
   html += "</tbody></table></div>";
 
@@ -7786,7 +7884,7 @@ function mostrarPreviewImportacion(clienteId, tipo, registros, errores, nombreAr
      decía «los períodos se reemplazan», que es falso para la otra mitad: por
      eso reimportar bien un archivo que había entrado al revés no arreglaba
      nada y el mes quedaba contado dos veces. */
-  html += '<div class="aviso warn" style="margin-top:14px"><span>⚠️</span><div>Al confirmar se reemplaza <b>lo ' +
+  html += '<div class="aviso warn" style="margin-top:14px"><span>⚠</span><div>Al confirmar se reemplaza <b>lo ' +
     (tipo === "emitido" ? "emitido" : "recibido") + "</b> de los períodos listados (la columna “Ya cargado” se pisa). " +
     "Lo " + (otroTipo === "emitido" ? "emitido" : "recibido") + " de esos meses y los períodos que no aparecen acá " +
     "no se tocan.</div></div>";
@@ -8262,7 +8360,7 @@ function traerDeArca(){
 
   var hoy = periodoHoy();
   abrirModal("Traer comprobantes de ARCA",
-    '<div class="aviso info"><span>ℹ️</span><div>Se traen los comprobantes <b>emitidos</b> por ' +
+    '<div class="aviso info"><span>ℹ</span><div>Se traen los comprobantes <b>emitidos</b> por ' +
       esc(cli.razonSocial) + " en el rango elegido. Los <b>recibidos</b> no se pueden traer: " +
       "ARCA no tiene web service para eso, siguen viniendo del archivo.</div></div>" +
     '<div class="grid g2">' +
@@ -8333,7 +8431,7 @@ function ejecutarTraerDeArca(clienteId, cuit){
       mostrarPreviewImportacion(clienteId, "emitido", registros, 0, "ARCA (web service)");
     })
     .catch(function(e){
-      $("arcaEstado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No se pudo traer.</b><br>' +
+      $("arcaEstado").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No se pudo traer.</b><br>' +
         esc(e.message) + "</div></div>";
       if (btn){ btn.disabled = false; btn.textContent = "Traer"; }
     });
@@ -8449,7 +8547,7 @@ function ejecutarTraerDelPortal(clienteId, cuit, usuario, clave){
                       "portal", tipo === "R" ? "recibido" : "emitido");
   })
   .catch(function(e){
-    $("ptEstado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No se pudo traer.</b><br>' +
+    $("ptEstado").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No se pudo traer.</b><br>' +
       esc(e.message) + "</div></div>";
     if (btn){ btn.disabled = false; btn.textContent = "Traer"; }
   });
@@ -8572,7 +8670,7 @@ $("btnProbarGemini").onclick = function(){
         : "") +
       "</div></div></div>";
   }).catch(function(e){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No anda.</b><br>' + esc(e.message) + "</div></div>";
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No anda.</b><br>' + esc(e.message) + "</div></div>";
   });
 };
 
@@ -8600,7 +8698,7 @@ function probarCloudflare(cont){
     "si el backend estaba dormido, puede tardar.</div></div>";
   return _papelDePrueba().then(function(f){ return preguntarAGemini(_promptPapel(), f, 0); }).then(function(txt){
     var d = jsonDeGemini(txt), bien = parseFloat(d.importe) === 84317.65;
-    cont.innerHTML = '<div class="aviso ' + (bien ? "ok" : "warn") + '"><span>' + (bien ? "✨" : "⚠️") + "</span><div>" +
+    cont.innerHTML = '<div class="aviso ' + (bien ? "ok" : "warn") + '"><span>' + (bien ? "✨" : "⚠") + "</span><div>" +
       (bien
         ? "<b>Anda.</b> Leyó bien un papel de prueba: " + esc(pesos(d.importe)) + ", en " +
           (_geminiUltimo.total / 1000).toFixed(1).replace(".", ",") + " segundos."
@@ -8608,7 +8706,7 @@ function probarCloudflare(cont){
           esc(String(d.importe)) + ". Revisá cada importe antes de usarlo.") +
       "</div></div>";
   }).catch(function(e){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No anda.</b><br>' + esc(e.message) +
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No anda.</b><br>' + esc(e.message) +
       (e.original ? '<div class="ayuda" style="margin-top:6px">Cloudflare dijo: ' + esc(e.original) + "</div>" : "") +
       "</div></div>";
   });
@@ -8633,7 +8731,7 @@ $("btnProbarBackend").onclick = function(){
 
         var lista = (d.avisos || []).map(function(a){ return "<li>" + esc(a) + "</li>"; }).join("");
         var listo = d.certificadoCargado && d.claveCargada;
-        cont.innerHTML = '<div class="aviso ' + (listo ? "ok" : "warn") + '"><span>' + (listo ? "✅" : "⚠️") + "</span><div>" +
+        cont.innerHTML = '<div class="aviso ' + (listo ? "ok" : "warn") + '"><span>' + (listo ? "✅" : "⚠") + "</span><div>" +
           "<b>" + (listo ? "El backend responde y tiene el certificado cargado." : "El backend responde, pero todavía no puede consultar ARCA.") + "</b>" +
           "<br>Ambiente: <b>" + esc(d.ambiente || "?") + "</b>" +
           (lista ? '<ul style="margin:6px 0 0 18px">' + lista + "</ul>" : "") +
@@ -8645,12 +8743,12 @@ $("btnProbarBackend").onclick = function(){
               "se prueba más abajo, en <b>Asistente (IA)</b>.</div></div>"
             :
           '<div class="aviso ' + (d.geminiConfigurado ? "ok" : "bad") + '" style="margin-top:10px"><span>' +
-            (d.geminiConfigurado ? "✨" : "⚠️") + "</span><div><b>Asistente y lectura con IA: " +
+            (d.geminiConfigurado ? "✨" : "⚠") + "</span><div><b>Asistente y lectura con IA: " +
             (d.geminiConfigurado
               ? "andando</b> (modelo " + esc(d.geminiModelo || "?") +
                 ", razonamiento " + esc(d.geminiPensar || "?") + ")." +
                 (d.geminiModeloFijado
-                  ? "<br>⚠️ El modelo está <b>fijado en Railway</b> (variable <span class=mono>GEMINI_MODEL</span>): " +
+                  ? "<br>⚠ El modelo está <b>fijado en Railway</b> (variable <span class=mono>GEMINI_MODEL</span>): " +
                     "lo que escribas acá arriba en «Modelo» <b>no se usa</b>. Para cambiarlo, cambiá la variable."
                   : "")
               : "no funcionan todavía.</b> Falta la variable <span class=mono>GEMINI_API_KEY</span> " +
@@ -8665,7 +8763,7 @@ $("btnProbarBackend").onclick = function(){
       });
     })
     .catch(function(e){
-      cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No pude conectarme.</b><br>' + esc(e.message) +
+      cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No pude conectarme.</b><br>' + esc(e.message) +
         "<br>Revisá que la URL sea la correcta y que en Railway esté cargada <span class=mono>ALLOWED_ORIGINS</span> con el dominio de este sistema.</div></div>";
     });
 };
@@ -8745,7 +8843,7 @@ function renderTablaComprobantes(){
   });
   /* Con un mes elegido, la suma de arriba es la de ese mes; el año entero se
      agrega abajo para no perderlo de vista. */
-  html += '<tr style="background:var(--fondo)"><td><b>Total ' + esc(rango) + "</b></td>";
+  html += '<tr class="fila-total"><td><b>Total ' + esc(rango) + "</b></td>";
   if (tipoF !== "recibido") html += '<td class="num">' + btnCopiarMonto(sumE, "Total emitido") + "<b>" + pesos(sumE) + "</b></td><td></td>";
   if (tipoF !== "emitido")  html += '<td class="num">' + btnCopiarMonto(sumR, "Total recibido") + "<b>" + pesos(sumR) + "</b></td><td></td>";
   html += "<td></td></tr>";
@@ -8858,8 +8956,8 @@ function pintarDetallePeriodo(){
         '<td class="num">' + pesos(c.total || 0) + "</td>" +
         (puede
           ? '<td style="white-space:nowrap">' +
-            '<button type="button" class="btn-icono" title="Editar" onclick="editarComprobante(' + i + ')">✏️</button>' +
-            '<button type="button" class="btn-icono" title="Borrar" onclick="pedirBorrarComprobante(this,' + i + ')">🗑️</button>' +
+            '<button type="button" class="btn-icono" title="Editar" onclick="editarComprobante(' + i + ')">✏</button>' +
+            '<button type="button" class="btn-icono" title="Borrar" onclick="pedirBorrarComprobante(this,' + i + ')">🗑</button>' +
             "</td>"
           : "") +
       "</tr>";
@@ -8869,7 +8967,7 @@ function pintarDetallePeriodo(){
       " · Emitido " + pesos(sumaE) + " · Recibido " + pesos(sumaR) + "</div>" +
     (puede
       ? '<div style="margin-top:14px;display:flex;justify-content:flex-end">' +
-        '<button type="button" class="btn sec chico" onclick="pedirBorrarPeriodoEntero()">🗑️ Borrar todo el período</button></div>'
+        '<button type="button" class="btn sec chico" onclick="pedirBorrarPeriodoEntero()">🗑 Borrar todo el período</button></div>'
       : "");
 }
 
@@ -8904,15 +9002,15 @@ function _detalleSinComprobantes(puede){
   return html +
     '<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn sec chico" onclick="abrirCargaManual(_detalle.clienteId, _detalle.periodo)">' +
-        "✏️ Corregir los totales del mes</button>" +
-      (hay ? '<button type="button" class="btn sec chico" onclick="pedirBorrarPeriodoEntero()">🗑️ Borrar todo el período</button>' : "") +
+        "✏ Corregir los totales del mes</button>" +
+      (hay ? '<button type="button" class="btn sec chico" onclick="pedirBorrarPeriodoEntero()">🗑 Borrar todo el período</button>' : "") +
     "</div>";
 }
 
 /* Con rol lector no se pinta ninguna acción, y antes no se pintaba tampoco un
    motivo: la pantalla se veía como si la app no dejara corregir nada. */
 function _avisoSoloLectura(){
-  return '<div class="aviso warn"><span>👁️</span><div>Entraste con rol <b>lector</b>: podés mirar pero no corregir. ' +
+  return '<div class="aviso warn"><span>👁</span><div>Entraste con rol <b>lector</b>: podés mirar pero no corregir. ' +
     "Para editar comprobantes hace falta rol <b>editor</b> o <b>admin</b>.</div></div>";
 }
 
@@ -9153,7 +9251,7 @@ function pedirBorrarPeriodoEntero(){
   var cont = $("detalleCuerpo");
   if (!cont) return;
 
-  cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div>Se borran los <b>' + cuantos +
+  cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div>Se borran los <b>' + cuantos +
     "</b> comprobantes de <b>" + periodoLargo(per) + "</b> y el total del mes. " +
     "El período desaparece del listado y no se puede recuperar.</div></div>" +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
@@ -9236,7 +9334,7 @@ function abrirCargaManual(clienteId, periodo){
   var per = periodo || periodoHoy();
 
   abrirModal("Carga manual de totales",
-    '<div class="aviso info"><span>ℹ️</span><div>Sirve para cargar meses viejos de los que no tenés el CSV. Escribí el total facturado del período.</div></div>' +
+    '<div class="aviso info"><span>ℹ</span><div>Sirve para cargar meses viejos de los que no tenés el CSV. Escribí el total facturado del período.</div></div>' +
     '<div class="grid g2">' +
       '<div class="campo"><label>Cliente</label><select id="cmCliente" onchange="_cmRefrescar()">' + opc + "</select></div>" +
       '<div class="campo"><label>Período</label><input type="month" id="cmPeriodo" value="' + periodoAMonthInput(per) + '" onchange="_cmRefrescar()"></div>' +
@@ -9270,7 +9368,7 @@ function _cmRefrescar(){
   var av = $("cmAviso");
   if (!av) return;
   av.innerHTML = !hay ? "" :
-    '<div class="aviso warn"><span>⚠️</span><div><b>' + periodoLargo(p) + "</b> ya tiene cargado " +
+    '<div class="aviso warn"><span>⚠</span><div><b>' + periodoLargo(p) + "</b> ya tiene cargado " +
       pesos(prev.emitido || 0) + " emitido y " + pesos(prev.recibido || 0) + " recibido" +
       ((prev.cantEmitidos || prev.cantRecibidos)
         ? " (" + ((prev.cantEmitidos || 0) + (prev.cantRecibidos || 0)) + " comprobantes importados)"
@@ -9321,7 +9419,7 @@ function renderRecat(){
 
   var ec = escalaDelCorte(corte), fechaEs = function(f){ return f.split("-").reverse().join("/"); };
   $("recatExplica").innerHTML += ec.pendiente
-    ? "<br><b>⚠️ Resultado provisorio:</b> falta cargar la escala que rige desde el " + fechaEs(ec.rige) +
+    ? "<br><b>⚠ Resultado provisorio:</b> falta cargar la escala que rige desde el " + fechaEs(ec.rige) +
       ". Se está comparando con la del " + fechaEs(ec.escala.vigencia) +
       ". Cuando ARCA la publique, cargala en Escalas ARCA → + Nueva vigencia."
     : "<br>Se compara con la escala vigente desde el <b>" + fechaEs(ec.escala.vigencia) + "</b>.";
@@ -9377,7 +9475,7 @@ function renderRecat(){
   });
 
   var totalFact = analisis.reduce(function(a,b){ return a + b.ingresos; }, 0);
-  html += '<tr style="background:var(--fondo)"><td><b>' + analisis.length + " clientes</b></td><td></td>" +
+  html += '<tr class="fila-total"><td><b>' + analisis.length + " clientes</b></td><td></td>" +
     '<td class="num"><b>' + pesos(totalFact) + "</b></td><td colspan=6></td></tr>";
   $("tablaRecat").innerHTML = html + "</tbody></table></div>";
 }
@@ -9385,7 +9483,7 @@ function renderRecat(){
 function aplicarRecat(clienteId, categoria){
   var c = ESTADO.clientes[clienteId];
   abrirModal("Confirmar recategorización",
-    '<div class="aviso warn"><span>⚠️</span><div>Esto cambia la categoría <b>en el sistema</b>. La recategorización real la tenés que hacer igual en el portal de ARCA.</div></div>' +
+    '<div class="aviso warn"><span>⚠</span><div>Esto cambia la categoría <b>en el sistema</b>. La recategorización real la tenés que hacer igual en el portal de ARCA.</div></div>' +
     "<p>Cambiar a <b>" + esc(c.razonSocial) + "</b> de la categoría <b>" + (c.categoriaActual || "—") +
     "</b> a la categoría <b>" + categoria + "</b>?</p>",
     [
@@ -9805,7 +9903,7 @@ function pintarFilasLiquidacion(){
         (puedeEscribir() ? "Cargar" : "Ver") + "</button></td></tr>";
   }).join("");
 
-  html += '<tr style="background:var(--fondo)"><td><b>Totales</b></td>' +
+  html += '<tr class="fila-total"><td><b>Totales</b></td>' +
     IMPUESTOS.map(function(i){ return '<td class="num"><b>' + pesos(totales[i.clave]) + "</b>" +
       (deudas[i.clave] ? '<div class="celda-deuda">+ ' + pesos(deudas[i.clave]) + " adeudado</div>" : "") + "</td>"; }).join("") +
     '<td class="num"><b>' + pesos(totales.general) + "</b></td><td colspan=3></td></tr>";
@@ -9903,7 +10001,7 @@ function textoCalculoIIBB(c, clienteId, periodo, clave, d){
       "no hay boleta de ARBA aparte. Acá no hay nada que cargar — el importe del mes es el de la cuota, " +
       "en ARCA.</div></div>" +
       (yaCargado
-        ? '<div class="aviso warn"><span>⚠️</span><div>Este mes tiene <b>' + pesos(yaCargado) +
+        ? '<div class="aviso warn"><span>⚠</span><div>Este mes tiene <b>' + pesos(yaCargado) +
           "</b> cargado en ARBA. Con el Unificado ese importe <b>ya no suma al total del mes</b>: " +
           "si fue un error, borralo del casillero de abajo.</div></div>"
         : "");
@@ -9941,7 +10039,7 @@ function textoCalculoIIBB(c, clienteId, periodo, clave, d){
   }
 
   if (ef.exento){
-    return '<div class="aviso warn"><span>⚠️</span><div>En la tabla de ' + _cortoJuris(clave) +
+    return '<div class="aviso warn"><span>⚠</span><div>En la tabla de ' + _cortoJuris(clave) +
       ", el código " + esc(ef.fila.codigo) + (ef.fila.desc ? " (" + esc(ef.fila.desc) + ")" : "") +
       " figura como <b>exento</b>, pero en la ficha del cliente la exención no está tildada. " +
       "Si corresponde, tildala en la ficha y no se le vuelve a pedir el impuesto.</div></div>";
@@ -9949,7 +10047,7 @@ function textoCalculoIIBB(c, clienteId, periodo, clave, d){
 
   var t = (ESTADO.totales[clienteId] || {})[periodo];
   if (!t || !t.emitido){
-    return '<div class="aviso warn"><span>⚠️</span><div>No hay ventas cargadas en ' + periodoLargo(periodo) +
+    return '<div class="aviso warn"><span>⚠</span><div>No hay ventas cargadas en ' + periodoLargo(periodo) +
       ", así que no se puede calcular. Importá primero los comprobantes del mes.</div></div>";
   }
 
@@ -10173,7 +10271,7 @@ function bloqueSitioMunicipio(clienteId){
     return '<div class="ayuda">El sitio de este municipio todavía no está cargado.</div>';
   }
 
-  return '<div class="aviso warn"><span>🏛️</span><div class="crece">' +
+  return '<div class="aviso warn"><span>🏛</span><div class="crece">' +
     (muni ? "<b>" + esc(muni) + "</b> no tiene cargado su sitio. Pegá el link una vez y queda para todos los clientes de ese municipio."
           : "Este cliente no tiene municipio en su ficha. Poné el nombre y el link: se guardan los dos.") +
     '<div class="grid g2" style="margin-top:10px">' +
@@ -10191,7 +10289,7 @@ function cambiarSitioMunicipio(){
   var c = ESTADO.clientes[_liqActual && _liqActual.clienteId] || {};
   var cont = $("lqSitioMuni");
   if (!cont) return;
-  cont.innerHTML = '<div class="aviso info"><span>🏛️</span><div class="crece">Nuevo link para <b>' +
+  cont.innerHTML = '<div class="aviso info"><span>🏛</span><div class="crece">Nuevo link para <b>' +
     esc(c.municipio || "") + "</b>:" +
     '<div class="campo" style="margin:10px 0 0"><input type="url" id="lqMuniUrl" value="' +
       esc(urlDeMunicipio(c.municipio)) + '" placeholder="https://…"></div>' +
@@ -10275,7 +10373,7 @@ function listaPapelesImpuesto(clave){
     out.push('<li><span class="badge b-verde">VEP</span>' +
       '<div class="crece"><div class="tit mono">' + esc(v.nombre || "VEP.pdf") + "</div></div>" +
       '<button type="button" class="btn-icono" title="Ver" onclick="verVep(\'' + clave + '\')">📄</button>' +
-      '<button type="button" class="btn-icono" title="Quitar" onclick="quitarVep(\'' + clave + '\')">🗑️</button></li>');
+      '<button type="button" class="btn-icono" title="Quitar" onclick="quitarVep(\'' + clave + '\')">🗑</button></li>');
   }
   (_papelesDelImpuesto[clave] || []).forEach(function(p, i){
     out.push('<li><span class="badge b-azul">' + esc(nombreTipoArchivo(p.tipo)) + "</span>" +
@@ -10284,7 +10382,7 @@ function listaPapelesImpuesto(clave){
         _liqActual.clienteId + "','" + p.id + '\')">📄</button>' +
       (puedeEscribir()
         ? '<button type="button" class="btn-icono" title="Borrar" onclick="pedirBorrarPapelDeImpuesto(this,\'' +
-          clave + "','" + p.id + '\')">🗑️</button>'
+          clave + "','" + p.id + '\')">🗑</button>'
         : "") +
       "</li>");
   });
@@ -10540,7 +10638,7 @@ function _filaDeuda(d){
         ' onchange="cambiarDeuda(\'' + id + "','pagado',this.checked)\"> Ya está pagado</label>" +
       (puede
         ? '<button type="button" class="btn-icono" title="' +
-          (d._desde ? "Dejarlo en " + periodoLargo(d._desde) : "Quitar") + '" onclick="quitarDeuda(\'' + id + '\')">🗑️</button>'
+          (d._desde ? "Dejarlo en " + periodoLargo(d._desde) : "Quitar") + '" onclick="quitarDeuda(\'' + id + '\')">🗑</button>'
         : "") +
     "</div>" +
     '<div id="ddAv_' + id + '">' + _avisosDeDeuda(d) + "</div></div>";
@@ -10584,7 +10682,7 @@ function _avisosDeDeuda(d){
   return _cajaAvisos(out);
 }
 function _cajaAvisos(out){
-  return out.length ? '<div class="aviso warn"><span>⚠️</span><div>' + out.join("<br>") + "</div></div>" : "";
+  return out.length ? '<div class="aviso warn"><span>⚠</span><div>' + out.join("<br>") + "</div></div>" : "";
 }
 
 function _txtTotalDeudas(clave){
@@ -10628,12 +10726,12 @@ function avisarSiSeContradice(){
   if (tildado("lqSinDeudaArca") && arca.length) out.push(["Monotributo", arca]);
   if (tildado("lqSinDeudaIibb") && iibb.length) out.push(["Ingresos Brutos", iibb]);
   if ($("lqAvisoDeuda")) $("lqAvisoDeuda").innerHTML = out.length
-    ? '<div class="aviso bad"><span>⚠️</span><div>' + out.map(function(x){
+    ? '<div class="aviso bad"><span>⚠</span><div>' + out.map(function(x){
         return "Tildaste «No hay deuda de <b>" + x[0] + "</b>» y arriba hay adeudado sin pagar de <b>" + x[1].join(" y ") + "</b>.";
       }).join("<br>") + "<br>Destildalo, o marcá esos VEP como pagados. Mientras tanto, esa frase no sale en el mail.</div></div>" : "";
   var todas = deben(IMPUESTOS.map(function(i){ return i.clave; }));
   if ($("lqAvisoCompleta")) $("lqAvisoCompleta").innerHTML = tildado("lqCompletada") && todas.length
-    ? '<div class="aviso warn"><span>⚠️</span><div>Todavía queda adeudado sin pagar de <b>' + todas.join(", ") + "</b>.</div></div>" : "";
+    ? '<div class="aviso warn"><span>⚠</span><div>Todavía queda adeudado sin pagar de <b>' + todas.join(", ") + "</b>.</div></div>" : "";
 }
 
 function cambiarDeuda(id, campo, valor){
@@ -10753,7 +10851,7 @@ function subirDeudas(clave, input){
     if (_liqActual !== mio) return;
     var mal = hechos.filter(function(h){ return !h.ok; }).length;
     cartel(hechos.map(function(h){ return (h.ok ? "✓ " : "🚫 ") + h.texto; }).join("<br>") +
-      "<br>Revisalos y apretá <b>Guardar</b>.", mal ? "warn" : "ok", mal ? "⚠️" : "✓");
+      "<br>Revisalos y apretá <b>Guardar</b>.", mal ? "warn" : "ok", mal ? "⚠" : "✓");
   });
 }
 
@@ -10844,7 +10942,7 @@ function pasarAAdeudados(clave){
   if (clave !== "arca") pintarCalculoIIBB(clave);
   var r = agregarDeudaLeida(clave, leido, 0, d);
   if ($("lqIA_" + clave)) $("lqIA_" + clave).innerHTML = '<div class="aviso ' + (r.ok ? "ok" : "warn") + '"><span>' +
-    (r.ok ? "✓" : "⚠️") + "</span><div>" + (r.ok ? "Pasado a los adeudados, acá abajo — " : "") + r.texto + "</div></div>";
+    (r.ok ? "✓" : "⚠") + "</span><div>" + (r.ok ? "Pasado a los adeudados, acá abajo — " : "") + r.texto + "</div></div>";
 }
 
 /* Que no: que ese papel vaya nomás en el lugar del mes. */
@@ -11162,10 +11260,10 @@ function _lqLoteHTML(){
   var bien = L.filas.filter(function(x){ return x.estado === "ok"; }).length;
   var mal = hechos - bien;
   var enCurso = hechos < L.total && !L.frenar;
-  var ICO = { ok:"✓", no:"🚫", sinleer:"⚠️", error:"🚫", frenado:"⏹" };
+  var ICO = { ok:"✓", no:"🚫", sinleer:"⚠", error:"🚫", frenado:"⏹" };
 
   return '<div class="aviso ' + (enCurso ? "info" : (mal ? "warn" : "ok")) + '"><span>' +
-    (enCurso ? "⏳" : (mal ? "⚠️" : "✓")) + "</span><div>" +
+    (enCurso ? "⏳" : (mal ? "⚠" : "✓")) + "</span><div>" +
     "<b>" + Math.min(L.pos, L.total) + " de " + L.total + "</b> — " + bien +
     (bien === 1 ? " listo" : " listos") + (mal ? " · " + mal + " con problemas" : "") +
     /* El promedio por papel: así «la IA está lenta» se puede medir y comparar
@@ -11495,7 +11593,7 @@ function leerPapelDeLiquidacion(clave, reintento){
       return leerArchivoDe(f, 3).then(function(leido){
         var r = agregarDeudaLeida(clave, leido, f.size, d);
         if (campo) campo.value = "";
-        est.innerHTML = '<div class="aviso ' + (r.ok ? "ok" : "warn") + '"><span>' + (r.ok ? "✓" : "⚠️") + "</span><div>" +
+        est.innerHTML = '<div class="aviso ' + (r.ok ? "ok" : "warn") + '"><span>' + (r.ok ? "✓" : "⚠") + "</span><div>" +
           (r.ok ? "Este mes ya tiene su VEP, así que lo puse acá abajo, en <b>Adeudado de períodos anteriores</b> — " : "") + r.texto +
           (r.ok ? '<div style="margin-top:8px"><a href="#" onclick="deudaAlLugarDelMes(\'' + clave + "','" + r.id +
             '\');return false;">No, reemplazar el VEP del mes</a></div>' : "") + "</div></div>";
@@ -11517,7 +11615,7 @@ function leerPapelDeLiquidacion(clave, reintento){
        durante semanas. */
     var faltan = _faltaCompletar(clave);
     est.innerHTML = '<div class="aviso ' + (faltan.length ? "bad" : "warn") + '"><span>' +
-      (faltan.length ? "✍️" : "⚠️") + "</span><div><b>" + esc(String(e.message || e).replace(/\.$/, "")) + ".</b> Quedó guardado, pero sin revisar: " +
+      (faltan.length ? "✍" : "⚠") + "</span><div><b>" + esc(String(e.message || e).replace(/\.$/, "")) + ".</b> Quedó guardado, pero sin revisar: " +
       "fijate que sea de " + esc(corto) + " y de este mes. " +
       (faltan.length ? "Completá a mano " + _enLista(faltan) + " y apretá <b>Guardar</b>." : "") +
       (e.sinIA && !_esPdfConTexto(f)
@@ -11640,14 +11738,14 @@ function _avisoPapelLeido(clave, corto, d){
     if (!d.organismo) sinRevisar.push("que sea de " + esc(corto));
     if (!d.periodo) sinRevisar.push("que sea de " + esc(periodoLargo(_liqActual.periodo)));
     if (faltan.length || sinRevisar.length){
-      html += '<div class="aviso warn"><span>✍️</span><div>' +
+      html += '<div class="aviso warn"><span>✍</span><div>' +
         (faltan.length ? "Completá a mano " + _enLista(faltan) + "." : "") +
         (sinRevisar.length ? (faltan.length ? "<br>" : "") + "El papel no lo dice claro: fijate " + sinRevisar.join(" y ") + "." : "") +
         "</div></div>";
     }
   }
   html += '<div class="aviso ' + (completados.length ? "ok" : "info") + '"><span>' +
-    (completados.length ? "✓" : "ℹ️") + "</span><div>" +
+    (completados.length ? "✓" : "ℹ") + "</span><div>" +
     (completados.length
       ? "Completé del papel y <b>lo guardé</b> — " + esc(completados.join(" · "))
       : "Del papel no saqué ningún dato nuevo" + (distintos.length || d.sinIA ? "" : ": cargalos a mano")) +
@@ -11791,7 +11889,7 @@ function editarLiquidacion(clienteId, periodo){
         "</div></div></div>";
   }
 
-  if (!html) html = '<div class="aviso warn"><span>⚠️</span><div>Este cliente no tiene ningún impuesto tildado en su ficha.</div></div>';
+  if (!html) html = '<div class="aviso warn"><span>⚠</span><div>Este cliente no tiene ningún impuesto tildado en su ficha.</div></div>';
 
   if (html){
     html += '<div class="seccion-tit">Mandarle los papeles</div>' +
@@ -11832,7 +11930,7 @@ function editarLiquidacion(clienteId, periodo){
   /* Sugerencia de cuota ARCA según la categoría vigente */
   if (c.impuestos && c.impuestos.arca && c.categoriaActual){
     var sug = cuotaActual(c, periodo.slice(0,4) + "-" + periodo.slice(4) + "-01");
-    html = '<div class="aviso info"><span>ℹ️</span><div>Según la categoría <b>' + c.categoriaActual +
+    html = '<div class="aviso info"><span>ℹ</span><div>Según la categoría <b>' + c.categoriaActual +
       "</b> y la escala vigente, la cuota de monotributo de este período es <b>" + pesos(sug) + "</b>. " +
       '<a href="#" onclick="document.getElementById(\'lq_arca_monto\').value=' + sug + ';return false;">Usar este importe</a></div></div>' + html;
   }
@@ -11905,7 +12003,7 @@ function pedirBorrarLiquidacion(){
     papeles += (_papelesDelImpuesto[k] || []).length;
   });
 
-  caja.innerHTML = '<div class="aviso bad"><span>⚠️</span><div class="crece">' +
+  caja.innerHTML = '<div class="aviso bad"><span>⚠</span><div class="crece">' +
     "Se borra la liquidación de <b>" + periodoLargo(per) + "</b> de <b>" +
       esc((ESTADO.clientes[id] || {}).razonSocial || "") + "</b>." +
     "<div style=\"margin-top:8px\">Se va con ella:" +
@@ -12105,7 +12203,7 @@ $("btnRecalcularLiq").onclick = function(){
   if (!ids.length){ toast("No hay clientes con categoría cargada", "error"); return; }
 
   abrirModal("Recalcular cuotas de monotributo",
-    '<div class="aviso warn"><span>⚠️</span><div>Se van a <b>pisar</b> los importes de ARCA ya cargados en ' +
+    '<div class="aviso warn"><span>⚠</span><div>Se van a <b>pisar</b> los importes de ARCA ya cargados en ' +
     periodoLargo(periodo) + " para <b>" + ids.length + " clientes</b>. Los VEP y los otros impuestos no se tocan.</div></div>" +
     '<div class="tabla-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Cliente</th><th>Cat.</th><th class=num>Cuota</th></tr></thead><tbody>' +
     ids.map(function(id){
@@ -12239,10 +12337,10 @@ function renderMails(){
   if (conEmailjs){
     $("avisoEmailjs").innerHTML = '<div class="aviso ok"><span>✅</span><div>EmailJS configurado. Los mails salen desde la casilla conectada del estudio.</div></div>';
   } else if (gmailClientId()){
-    $("avisoEmailjs").innerHTML = '<div class="aviso info"><span>✉️</span><div><b>Dejar borradores en Gmail</b> arma el aviso de cada ' +
+    $("avisoEmailjs").innerHTML = '<div class="aviso info"><span>✉</span><div><b>Dejar borradores en Gmail</b> arma el aviso de cada ' +
       "cliente tildado y lo deja en los borradores de <b>" + esc(configCorreo().cuenta) + "</b>. No manda nada: los revisás y los mandás vos.</div></div>";
   } else {
-    $("avisoEmailjs").innerHTML = '<div class="aviso warn"><span>⚠️</span><div><b>Falta conectar la casilla del estudio.</b> ' +
+    $("avisoEmailjs").innerHTML = '<div class="aviso warn"><span>⚠</span><div><b>Falta conectar la casilla del estudio.</b> ' +
       "Se hace una sola vez, en " + '<a href="#" onclick="irA(\'tabConfig\');return false;">Configuración</a>' +
       " → <b>Adjuntar en Gmail</b>. Mientras tanto, el 📧 de cada fila abre el aviso ya escrito, de a un cliente.</div></div>";
   }
@@ -12262,7 +12360,7 @@ function renderMails(){
   ids.sort(function(a,b){ return ESTADO.clientes[a].razonSocial.localeCompare(ESTADO.clientes[b].razonSocial); });
 
   if (!ids.length){
-    $("tablaMails").innerHTML = '<div class="vacio"><div class="ico">✉️</div><div>No hay clientes cargados.</div></div>';
+    $("tablaMails").innerHTML = '<div class="vacio"><div class="ico">✉</div><div>No hay clientes cargados.</div></div>';
     return;
   }
 
@@ -12285,7 +12383,7 @@ function renderMails(){
         ? '<span class="badge b-verde">Enviado ' + (liq.fechaEnvio || "").slice(0,10).split("-").reverse().join("/") + "</span>"
         : (insigniaBorrador(liq) || '<span class="badge b-gris">Sin enviar</span>')) + "</td>" +
       '<td style="white-space:nowrap">' +
-        '<button class="btn-icono" onclick="verMail(\'' + id + "','" + periodo + '\')" title="Ver el mail">👁️</button>' +
+        '<button class="btn-icono" onclick="verMail(\'' + id + "','" + periodo + '\')" title="Ver el mail">👁</button>' +
         '<button class="btn-icono" onclick="abrirEnGmail(\'' + id + "','" + periodo + '\')" title="Abrir en Gmail (sin adjuntos)">📧</button>' +
         /* El único camino que adjunta los papeles. Vivía sólo en la ficha del
            cliente y en la liquidación, así que desde la pantalla que se llama
@@ -12340,7 +12438,7 @@ $("btnEnviarMails").onclick = function(){
   if (!emailjsListo()){ confirmarBorradores(ids, periodo); return; }
 
   abrirModal("Confirmar envío",
-    '<div class="aviso warn"><span>⚠️</span><div>Se van a enviar <b>' + ids.length + " correos</b> a los clientes seleccionados, " +
+    '<div class="aviso warn"><span>⚠</span><div>Se van a enviar <b>' + ids.length + " correos</b> a los clientes seleccionados, " +
     "con los importes cargados en " + periodoLargo(periodo) + ". Esta acción no se puede deshacer.</div></div>" +
     '<div class="aviso info"><span>📎</span><div>Van <b>sin adjuntos</b>: es el aviso de pago, con los importes y los ' +
     "números de VEP escritos en el texto. Los papeles se mandan con el <b>📎</b> de cada fila, de a un cliente.</div></div>" +
@@ -12433,7 +12531,7 @@ function confirmarBorradores(ids, periodo){
 
   if (!gmailClientId()){
     abrirModal("Falta conectar la casilla del estudio",
-      '<div class="aviso info"><span>✉️</span><div>Para dejar los borradores, Google tiene que darle permiso al sistema. ' +
+      '<div class="aviso info"><span>✉</span><div>Para dejar los borradores, Google tiene que darle permiso al sistema. ' +
       "Es gratis y se hace <b>una sola vez</b>, en <b>Configuración → Adjuntar en Gmail</b>" +
       (esAdminRol() ? "" : ". Lo tiene que hacer un <b>admin</b>") + ".</div></div>" +
       '<div class="ayuda">«Cómo se saca» tiene el paso a paso. Mientras tanto, el 📧 de cada fila abre el aviso ya escrito.</div>',
@@ -12450,11 +12548,11 @@ function confirmarBorradores(ids, periodo){
 
   var conBorrador = ids.filter(function(id){ return borradorDe(liqDe(id, periodo)); }).length;
   abrirModal("Dejar borradores en Gmail",
-    '<div class="aviso info"><span>✉️</span><div>Quedan <b>' + ids.length + (ids.length === 1 ? " borrador" : " borradores") +
+    '<div class="aviso info"><span>✉</span><div>Quedan <b>' + ids.length + (ids.length === 1 ? " borrador" : " borradores") +
       "</b> en <b>" + esc(configCorreo().cuenta) + "</b>, con los importes de " + periodoLargo(periodo) +
       ". <b>No se manda nada</b>: los revisás y los mandás vos desde Gmail. Van sin adjuntos.</div></div>" +
     (conBorrador
-      ? '<div class="aviso warn"><span>⚠️</span><div><b>' + conBorrador + (conBorrador === 1 ? " ya tiene" : " ya tienen") +
+      ? '<div class="aviso warn"><span>⚠</span><div><b>' + conBorrador + (conBorrador === 1 ? " ya tiene" : " ya tienen") +
         " borrador</b>: se vuelve a escribir con los datos de ahora. Si lo habías retocado en Gmail, ese cambio se pierde.</div></div>"
       : "") +
     '<ul class="lista-simple">' + ids.map(function(id){
@@ -12545,7 +12643,7 @@ function dejarBorradores(ids, periodo){
       var cuenta = listos + (listos === 1 ? " borrador listo" : " borradores listos");
       if ($("tandaResumen")){
         $("modalTitulo").textContent = faltan ? "Quedaron clientes sin borrador" : "Borradores listos";
-        resumen(faltan ? "warn" : "ok", faltan ? "⚠️" : "✅",
+        resumen(faltan ? "warn" : "ok", faltan ? "⚠" : "✅",
           "<b>" + cuenta + "</b>" + (faltan ? " y " + faltan + " sin hacer" : "") + "." +
           (motivoCorte ? " Se cortó: " + esc(motivoCorte) + "." : "") +
           (listos ? " Todavía no se mandó nada: revisalos y mandalos desde Gmail." : ""));
@@ -12738,7 +12836,7 @@ $("btnGuardarEscala").onclick = function(){
 
 $("btnNuevaEscala").onclick = function(){
   abrirModal("Nueva vigencia",
-    '<div class="aviso info"><span>ℹ️</span><div>Se copia la escala actual como punto de partida. Después editás los importes con los valores nuevos que publique ARCA.</div></div>' +
+    '<div class="aviso info"><span>ℹ</span><div>Se copia la escala actual como punto de partida. Después editás los importes con los valores nuevos que publique ARCA.</div></div>' +
     '<div class="grid g2">' +
       '<div class="campo"><label>Vigente desde</label><input type="date" id="neVigencia"></div>' +
       '<div class="campo"><label>Aumentar todo un %</label><input type="number" step="0.01" id="neAumento" placeholder="Ej: 16.8"><div class="ayuda">Opcional: aplica el % a topes y cuotas.</div></div>' +
@@ -13017,7 +13115,7 @@ var AVISO_JURIS = {
 };
 function pintarAvisoJuris(juris){
   $("avisoJurisAlic").innerHTML = AVISO_JURIS[juris]
-    ? '<div class="aviso warn"><span>⚠️</span><div>' + AVISO_JURIS[juris] + "</div></div>" : "";
+    ? '<div class="aviso warn"><span>⚠</span><div>' + AVISO_JURIS[juris] + "</div></div>" : "";
 }
 
 function renderAlicuotas(){
@@ -13026,7 +13124,7 @@ function renderAlicuotas(){
   if (!alicuotasEnMemoria(juris)){
     $("tablaAlicuotas").innerHTML = '<div class="vacio"><div class="ico">⏳</div><div>Buscando la tabla…</div></div>';
     asegurarAlicuotas(juris).then(renderAlicuotas).catch(function(e){
-      $("tablaAlicuotas").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>No pude leer la tabla: ' +
+      $("tablaAlicuotas").innerHTML = '<div class="aviso bad"><span>⚠</span><div>No pude leer la tabla: ' +
         esc(e.message || String(e)) + "</div></div>";
     });
     return;
@@ -13120,7 +13218,7 @@ function pintarAlicuotas(){
   mostrados.forEach(function(cod){
     var f = _alicFilaDe(juris, cod) || {};
     var sucia = _alicEdit[cod] !== undefined;
-    html += '<tr' + (sucia ? ' style="background:#FFFBE6"' : "") + '>' +
+    html += '<tr' + (sucia ? ' style="background:var(--marca-suave)"' : "") + '>' +
       "<td><b>" + esc(cod) + "</b></td>" +
       '<td><input type="text" data-cod="' + cod + '" data-campo="desc" value="' + esc(f.desc || "") +
         '" style="width:100%;min-width:220px;padding:6px 9px;border:1px solid var(--borde);border-radius:6px"></td>' +
@@ -13473,7 +13571,7 @@ function abrirImportarAlicuotas(){
               esc(t.nombre) + "</button>";
           }).join("") + "</div></div>"
       : "") +
-    '<div class="aviso info"><span>ℹ️</span><div>O la cargás vos. La tabla sale del <b>anexo de alícuotas de la Ley Impositiva</b> o del <b>nomenclador</b> del organismo. ' +
+    '<div class="aviso info"><span>ℹ</span><div>O la cargás vos. La tabla sale del <b>anexo de alícuotas de la Ley Impositiva</b> o del <b>nomenclador</b> del organismo. ' +
       "Tres caminos: subir el <b>archivo del nomenclador</b> (el .xls de ARBA entra tal cual), <b>pegar el texto</b> del anexo, o subir un <b>PDF</b>. " +
       "Del PDF se intenta primero leer el texto solo; si no alcanza, lo lee la IA. " +
       "Antes de guardar vas a ver todo en una tabla que podés corregir.</div></div>" +
@@ -13563,7 +13661,7 @@ function traerTablaOficial(cual){
     pintarPreviewAlicuotas();
   }).catch(function(e){
     trabar(false);
-    _iaEstado('<div class="aviso bad"><span>⚠️</span><div>No pude traer la tabla: ' +
+    _iaEstado('<div class="aviso bad"><span>⚠</span><div>No pude traer la tabla: ' +
       esc(e.message || String(e)) + ". Podés cargarla igual con el archivo del organismo o pegando el texto.</div></div>");
   });
 }
@@ -13587,7 +13685,7 @@ function interpretarAlicuotas(){
   };
   var mal = function(e){
     $("iaBtnLeer").disabled = false;
-    _iaEstado('<div class="aviso bad"><span>⚠️</span><div>' + esc(e.message || String(e)) + "</div></div>");
+    _iaEstado('<div class="aviso bad"><span>⚠</span><div>' + esc(e.message || String(e)) + "</div></div>");
   };
 
   /* Con IA se manda el archivo tal cual (PDF o imagen) o el texto pegado. */
@@ -13718,7 +13816,7 @@ function pintarPreviewAlicuotas(){
   var juris = $("selJurisAlic").value || "arba";
   var filas = _alicImport;
   if (!filas.length){
-    _iaEstado('<div class="aviso warn"><span>⚠️</span><div>No pude sacar ni una actividad de ahí. ' +
+    _iaEstado('<div class="aviso warn"><span>⚠</span><div>No pude sacar ni una actividad de ahí. ' +
       "Fijate que cada renglón tenga el código primero, después el nombre y al final el porcentaje; " +
       "o probá tildando «Leer con IA».</div></div>");
     $("iaPreview").innerHTML = "";
@@ -13959,7 +14057,7 @@ function pintarUsuarios(){
        están pero cada cambio rebota, y sin este aviso no hay forma de saber
        por qué. */
     if (_avisoAdminTrabado){
-      aviso = '<div class="aviso bad"><span>⚠️</span><div><b>No pude guardarte como admin en la base.</b> ' +
+      aviso = '<div class="aviso bad"><span>⚠</span><div><b>No pude guardarte como admin en la base.</b> ' +
         "Las reglas publicadas todavía no aceptan tu correo, así que lo que cambies acá va a rebotar. Dos salidas:" +
         "<div style=\"margin-top:8px\"><b>1)</b> " + _comoDesbloquear() + "</div>" +
         "<div style=\"margin-top:6px\"><b>2)</b> Publicá las reglas nuevas en <b>Firebase → Realtime Database → Reglas</b> " +
@@ -13971,7 +14069,7 @@ function pintarUsuarios(){
           ? " Tu correo es el del dueño del sistema, así que el arreglo es de una vez: " + _comoDesbloquear()
           : "") + "</div></div>";
     } else if (!ks.filter(function(uid){ return us[uid].rol === "admin"; }).length){
-      aviso = '<div class="aviso warn"><span>⚠️</span><div>No hay ningún <b>admin</b> guardado en la base. ' +
+      aviso = '<div class="aviso warn"><span>⚠</span><div>No hay ningún <b>admin</b> guardado en la base. ' +
         "Ponete admin a vos primero, o al salir nadie va a poder cambiar nada.</div></div>";
     }
 
@@ -13995,14 +14093,14 @@ function pintarUsuarios(){
             ROLES.map(function(r){
               return '<option value="' + r.clave + '"' + (r.clave === rol ? " selected" : "") + ">" + r.nombre + "</option>";
             }).join("") + "</select>" +
-            (uid === yo ? "" : '<button type="button" class="btn-icono" title="Quitarle el acceso" onclick="pedirQuitarUsuario(this,\'' + uid + '\')">🗑️</button>')
+            (uid === yo ? "" : '<button type="button" class="btn-icono" title="Quitarle el acceso" onclick="pedirQuitarUsuario(this,\'' + uid + '\')">🗑</button>')
           : '<span class="badge ' + (rol === "admin" ? "b-azul" : (rol === "editor" ? "b-verde" : "b-gris")) + '">' + esc(rol) + "</span>") +
         "</li>";
     }).join("") + "</ul>" +
     '<div class="ayuda" style="margin-top:10px">' +
       ROLES.map(function(r){ return "<b>" + r.nombre + "</b>: " + r.ayuda; }).join(" · ") + "</div>";
   }).catch(function(e){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' + esc(explicarError(e)) + "</div></div>";
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div>' + esc(explicarError(e)) + "</div></div>";
   });
 }
 
@@ -14063,12 +14161,12 @@ function pintarEstadoGmail(){
   var cuenta = configCorreo().cuenta;
 
   if (!gmailClientId()){
-    cont.innerHTML = '<div class="aviso warn"><span>⚠️</span><div>Sin el ID de cliente, los papeles se bajan y los adjuntos van a mano. ' +
+    cont.innerHTML = '<div class="aviso warn"><span>⚠</span><div>Sin el ID de cliente, los papeles se bajan y los adjuntos van a mano. ' +
       "Tocá <b>Cómo se saca</b> para el paso a paso.</div></div>";
     return;
   }
   if (!gmailListo()){
-    cont.innerHTML = '<div class="aviso warn"><span>⚠️</span><div>El ID está cargado, pero no pude cargar la librería de Google. ' +
+    cont.innerHTML = '<div class="aviso warn"><span>⚠</span><div>El ID está cargado, pero no pude cargar la librería de Google. ' +
       "Suele ser la conexión o un bloqueador. Recargá la página.</div></div>";
     return;
   }
@@ -14125,7 +14223,7 @@ $("btnProbarGmail").onclick = function(){
 
     var todo = filas.filter(function(f){ return f.indexOf("b-rojo") !== -1; }).length === 0;
 
-    cont.innerHTML = '<div class="aviso ' + (todo ? "ok" : "warn") + '"><span>' + (todo ? "✅" : "⚠️") + "</span><div>" +
+    cont.innerHTML = '<div class="aviso ' + (todo ? "ok" : "warn") + '"><span>' + (todo ? "✅" : "⚠") + "</span><div>" +
       (todo ? "Está todo listo: «Enviar al cliente» deja el borrador con los archivos adentro."
             : "Falta algo. Lo que tenga ✕ es lo que hay que resolver, de arriba para abajo.") +
       "</div></div>" +
@@ -14134,7 +14232,7 @@ $("btnProbarGmail").onclick = function(){
         "ya esté iniciada en este navegador. Si <b>" + esc(cuenta) + "</b> no lo está, va a abrir la que tenga a mano. " +
         "Se agrega desde gmail.com → tu foto → <b>Agregar otra cuenta</b>.</div>";
   }).catch(function(e){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div>No pude ni leer la configuración: ' +
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div>No pude ni leer la configuración: ' +
       esc(explicarError(e)) + "</div></div>";
   });
 };
@@ -14149,7 +14247,7 @@ $("btnGuardarGoogle").onclick = function(){
   }).catch(function(e){
     /* Un aviso que se va solo a los tres segundos no alcanza para un error que
        explica por qué nada funciona: queda escrito en la tarjeta. */
-    $("cfgGmailEstado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No se guardó.</b> ' +
+    $("cfgGmailEstado").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No se guardó.</b> ' +
       esc(explicarError(e)) + "</div></div>";
     toast("No se guardó", "error");
   });
@@ -14162,7 +14260,7 @@ $("btnConectarGmail").onclick = function(){
     pintarEstadoGmail();
     toast("Gmail conectado", "ok");
   }).catch(function(e){
-    $("cfgGmailEstado").innerHTML = '<div class="aviso bad"><span>⚠️</span><div><b>No se conectó.</b> ' +
+    $("cfgGmailEstado").innerHTML = '<div class="aviso bad"><span>⚠</span><div><b>No se conectó.</b> ' +
       esc(e && e.message ? e.message : "Google no dio el permiso") +
       "<div class=\"ayuda\" style=\"margin-top:6px\">Si Google dijo que la app no está verificada, entrá por " +
       "<b>Configuración avanzada → Ir a…</b>. Si dijo que no tenés acceso, falta agregar tu correo como " +
@@ -14173,7 +14271,7 @@ $("btnConectarGmail").onclick = function(){
 
 $("btnComoGmail").onclick = function(){
   abrirModal("Cómo sacar el ID de cliente de Google",
-    '<div class="aviso info"><span>ℹ️</span><div>Es gratis y se hace una sola vez. Todo pasa en ' +
+    '<div class="aviso info"><span>ℹ</span><div>Es gratis y se hace una sola vez. Todo pasa en ' +
       '<b>console.cloud.google.com</b>, entrando con <b>' + esc(configCorreo().cuenta) + "</b>.</div></div>" +
     '<ul class="lista-simple">' +
       "<li><span class=\"badge b-azul\">1</span><div class=\"crece\"><div class=\"tit\">Creá un proyecto</div>" +
@@ -14191,7 +14289,7 @@ $("btnComoGmail").onclick = function(){
         '<div class="sub">Termina en <span class="mono">.apps.googleusercontent.com</span>. Pegalo acá y tocá Guardar, ' +
         "y después <b>Conectar Gmail</b>.</div></div></li>" +
     "</ul>" +
-    '<div class="aviso warn"><span>⚠️</span><div>El permiso que se pide es <b>redactar</b>: el sistema puede dejar ' +
+    '<div class="aviso warn"><span>⚠</span><div>El permiso que se pide es <b>redactar</b>: el sistema puede dejar ' +
       "borradores, no leer tu correo ni mandar nada solo. El mail lo mandás vos desde Gmail.</div></div>",
     [{ texto:"Cerrar", clase:"gris", accion:cerrarModal }], "ancho");
 };
@@ -14213,8 +14311,8 @@ function pintarMunicipios(){
       '<div class="crece"><div class="tit">' + esc(m.nombre) + "</div>" +
       (m.url ? '<div class="sub"><a class="link-url" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + esc(m.url) + " ↗</a></div>" : "") +
       "</div>" +
-      (puede ? '<button type="button" class="btn-icono" title="Editar" onclick="editarMunicipio(\'' + esc(m.slug) + '\')">✏️</button>' +
-               '<button type="button" class="btn-icono" title="Borrar" onclick="pedirBorrarMunicipio(\'' + esc(m.slug) + '\')">🗑️</button>' : "") +
+      (puede ? '<button type="button" class="btn-icono" title="Editar" onclick="editarMunicipio(\'' + esc(m.slug) + '\')">✏</button>' +
+               '<button type="button" class="btn-icono" title="Borrar" onclick="pedirBorrarMunicipio(\'' + esc(m.slug) + '\')">🗑</button>' : "") +
       "</li>";
   }).join("") + "</ul>";
 }
@@ -14236,7 +14334,7 @@ function pedirBorrarMunicipio(slug){
   }).length;
   abrirModal("Borrar municipio",
     "<p>¿Borrar <b>" + esc(m.nombre || slug) + "</b> de la lista?</p>" +
-    (usan ? '<div class="aviso warn"><span>⚠️</span><div>Lo tienen <b>' + usan +
+    (usan ? '<div class="aviso warn"><span>⚠</span><div>Lo tienen <b>' + usan +
       (usan === 1 ? "</b> cliente en su ficha" : "</b> clientes en su ficha") +
       ". No se les toca nada: sólo se pierde el link, y el botón para entrar al sitio deja de aparecer.</div></div>" : ""),
     [{ texto:"Cancelar", clase:"gris", accion:cerrarModal },
@@ -14295,7 +14393,7 @@ $("btnGuardarEjs").onclick = function(){
 };
 $("btnNuevoUsuario").onclick = function(){
   abrirModal("Asignar rol",
-    '<div class="aviso info"><span>ℹ️</span><div>Primero creá el usuario en <b>Firebase Console → Authentication → Users</b>. Después entra una vez al sistema y aparece en esta lista con rol "lector"; volvé acá para cambiarle el rol.</div></div>' +
+    '<div class="aviso info"><span>ℹ</span><div>Primero creá el usuario en <b>Firebase Console → Authentication → Users</b>. Después entra una vez al sistema y aparece en esta lista con rol "lector"; volvé acá para cambiarle el rol.</div></div>' +
     '<div class="campo"><label>UID del usuario (Firebase Authentication)</label><input type="text" id="nuUid"></div>' +
     '<div class="campo"><label>Nombre</label><input type="text" id="nuNombre"></div>' +
     '<div class="campo"><label>Correo</label><input type="email" id="nuMail"></div>' +
@@ -14344,7 +14442,7 @@ function abrirDialogoBoveda(alAbrir){
   var b = ESTADO.config.boveda;
   if (!b){
     abrirModal("Inicializar la bóveda",
-      '<div class="aviso warn"><span>⚠️</span><div>Elegí una contraseña maestra y <b>guardala en un lugar seguro</b>. ' +
+      '<div class="aviso warn"><span>⚠</span><div>Elegí una contraseña maestra y <b>guardala en un lugar seguro</b>. ' +
       "No se almacena en ningún lado: si la perdés, las claves guardadas quedan irrecuperables.</div></div>" +
       '<div class="campo"><label>Contraseña maestra (mínimo 12 caracteres)</label><input type="password" id="bvPass1"></div>' +
       '<div class="campo"><label>Repetir contraseña</label><input type="password" id="bvPass2"></div>',
@@ -14411,7 +14509,7 @@ function desbloquearBoveda(){
       pintarEstadoBoveda(); seguirTrasBoveda();
     });
   }).catch(function(){
-    $("bvError").innerHTML = '<div class="aviso bad"><span>⚠️</span><div>Contraseña incorrecta.</div></div>';
+    $("bvError").innerHTML = '<div class="aviso bad"><span>⚠</span><div>Contraseña incorrecta.</div></div>';
   });
 }
 
@@ -14566,7 +14664,7 @@ function mostrarAccesoRapido(cli, org, usuario, pass){
         : "Este organismo no tiene enlace directo.") + "</div>";
 
   var html =
-    '<div class="aviso warn"><span>⚠️</span><div><b>' + esc(org.nombre) + " te va a mostrar el último CUIT que usaste " +
+    '<div class="aviso warn"><span>⚠</span><div><b>' + esc(org.nombre) + " te va a mostrar el último CUIT que usaste " +
       "en esa computadora, no el de este cliente.</b> Es del sitio del organismo, no del sistema: lo recuerda del navegador y " +
       "no hay forma de decirle cuál abrir desde afuera. <b>Borrá el que aparezca y pegá este</b> — el botón de abajo ya te lo " +
       "deja copiado.</div></div>" +
@@ -14584,7 +14682,7 @@ function mostrarAccesoRapido(cli, org, usuario, pass){
         '<button class="btn sec chico" onclick="arCopiar(\'arPass\',\'Clave\')">Copiar</button>' +
       "</div></div>" +
     '<div style="margin:18px 0 4px">' + abrir + "</div>" +
-    '<div class="aviso warn"><span>⚠️</span><div>Lo que copies queda en el portapapeles del equipo hasta que copies otra cosa. ' +
+    '<div class="aviso warn"><span>⚠</span><div>Lo que copies queda en el portapapeles del equipo hasta que copies otra cosa. ' +
       "En una computadora compartida, copiá cualquier otra cosa al terminar.</div></div>";
 
   abrirModal(org.nombre + " · " + cli.razonSocial, html,
@@ -14648,7 +14746,7 @@ function editarCredenciales(clienteId){
       }).join("");
 
       abrirModal("Claves de " + ESTADO.clientes[clienteId].razonSocial,
-        '<div class="aviso warn"><span>⚠️</span><div>Dejá los campos vacíos para no guardar nada de ese organismo.</div></div>' + html,
+        '<div class="aviso warn"><span>⚠</span><div>Dejá los campos vacíos para no guardar nada de ese organismo.</div></div>' + html,
         [
           { texto:"Volver", clase:"gris", accion:listarCredenciales },
           { texto:"Guardar cifrado", accion:function(){ guardarCredenciales(clienteId); } }
@@ -14732,7 +14830,7 @@ function pintarArchivos(){
     });
 
     if (!filas.length){
-      cont.innerHTML = '<div class="vacio"><div class="ico">🗂️</div><div>Todavía no hay archivos guardados' +
+      cont.innerHTML = '<div class="vacio"><div class="ico">🗂</div><div>Todavía no hay archivos guardados' +
         (filtroCli || filtroTipo ? " con ese filtro" : "") + ".</div></div>";
       return;
     }
@@ -14755,14 +14853,14 @@ function pintarArchivos(){
         '<td style="white-space:nowrap">' +
           '<button class="btn-icono" onclick="verArchivo(\'' + f.cli + "','" + f.id + '\')" title="Ver / descargar">📄</button>' +
           (puedeEscribir()
-            ? '<button class="btn-icono" onclick="borrarArchivo(\'' + f.cli + "','" + f.id + '\')" title="Borrar">🗑️</button>'
+            ? '<button class="btn-icono" onclick="borrarArchivo(\'' + f.cli + "','" + f.id + '\')" title="Borrar">🗑</button>'
             : "") +
         "</td></tr>";
     });
 
     cont.innerHTML = html + "</tbody></table></div>";
   }).catch(function(e){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div>' + esc(explicarError(e)) + "</div></div>";
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div>' + esc(explicarError(e)) + "</div></div>";
   });
 }
 
@@ -14799,7 +14897,7 @@ function borrarPapelDeCliente(cli, id){
 
 function borrarArchivo(cli, id){
   abrirModal("Borrar archivo",
-    '<div class="aviso warn"><span>⚠️</span><div>Se borra el archivo y no se puede recuperar.</div></div>',
+    '<div class="aviso warn"><span>⚠</span><div>Se borra el archivo y no se puede recuperar.</div></div>',
     [
       { texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
       { texto:"Borrar", clase:"peligro", accion:function(){
@@ -15186,7 +15284,7 @@ $("arcTipo").onchange    = pintarArchivos;
 /* Se muestra arriba, al lado de la marca. Sirve para saber de una si el
    navegador está sirviendo una copia vieja: si no coincide con la última
    publicada, hay que recargar. */
-var VERSION_APP = "v105";
+var VERSION_APP = "v106";
 if ($("verApp")) $("verApp").textContent = VERSION_APP;
 
 /* ---------- ¿HAY UNA VERSIÓN NUEVA? ----------
@@ -15257,7 +15355,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:"){
 function mostrarAvisoActualizacion(reg){
   var t = $("toast");
   t.innerHTML = 'Hay una versión nueva del sistema. ' +
-    '<a href="#" id="lnkActualizar" style="color:#6BB8FF;font-weight:500">Actualizar</a>';
+    '<a href="#" id="lnkActualizar" style="color:var(--marca);font-weight:600">Actualizar</a>';
   t.className = "ver";
   var lnk = $("lnkActualizar");
   if (lnk) lnk.onclick = function(e){
@@ -15691,7 +15789,7 @@ function abrirCobro(clienteId, periodo){
       '<div class="campo"><label>Observaciones</label>' +
         '<input type="text" id="hoObs" value="' + esc(h.obs || "") + '"></div>' +
     "</div>" +
-    '<div class="aviso info"><span>ℹ️</span><div>Si cargás un importe cobrado, se genera solo el movimiento de ingreso en la <b>Caja</b>.</div></div>';
+    '<div class="aviso info"><span>ℹ</span><div>Si cargás un importe cobrado, se genera solo el movimiento de ingreso en la <b>Caja</b>.</div></div>';
 
   var botones = [{ texto:"Cancelar", clase:"gris", accion:cerrarModalPedido }];
   if (e.pagado > 0.005){
@@ -15810,7 +15908,7 @@ $("btnHonGenerar").onclick = function(){
   if (!pendientes.length){ toast("No hay meses pendientes de generar en " + anio, "ok"); return; }
 
   abrirModal("Generar meses de " + anio,
-    '<div class="aviso info"><span>ℹ️</span><div>Se van a crear <b>' + pendientes.length + " registros</b> con el honorario que hoy tiene cada ficha. " +
+    '<div class="aviso info"><span>ℹ</span><div>Se van a crear <b>' + pendientes.length + " registros</b> con el honorario que hoy tiene cada ficha. " +
     "Los meses ya cargados no se tocan. Sirve para dejar fijo el importe antes de actualizar la tarifa.</div></div>",
     [
       { texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
@@ -15933,7 +16031,7 @@ function abrirActualizarHonorarios(){
         '<option value="1000">A los $1.000</option>' +
       "</select></div>" +
     "</div>" +
-    '<div class="aviso info"><span>ℹ️</span><div>El importe nuevo rige <b>desde ese mes en adelante</b>. ' +
+    '<div class="aviso info"><span>ℹ</span><div>El importe nuevo rige <b>desde ese mes en adelante</b>. ' +
       "Lo que ya cobraste no se toca, y los meses futuros que hayas generado con la tarifa vieja se corrigen solos.</div></div>" +
     '<div class="seccion-tit">A quiénes se les aplica</div>' +
     '<label class="check"><input type="checkbox" id="acTodos" checked> Todos los clientes activos con honorario</label>' +
@@ -16222,7 +16320,7 @@ var REGLA_SOCIOS = '"socios": {\n' +
 function renderSocios(){
   if (_sociosBloqueado){
     $("tablaSocios").innerHTML =
-      '<div class="aviso bad"><span>⚠️</span><div><b>Falta publicar la regla de la rama <code>socios</code></b> ' +
+      '<div class="aviso bad"><span>⚠</span><div><b>Falta publicar la regla de la rama <code>socios</code></b> ' +
         "en Firebase. El archivo del repositorio no se aplica solo: hay que pegarlo en la consola.</div></div>" +
       '<div class="ayuda" style="margin-bottom:8px">Firebase → Realtime Database → <b>Reglas</b>, pegar esto dentro de ' +
         "<code>estudioContable</code>, junto a las otras ramas, y <b>Publicar</b>:</div>" +
@@ -16301,7 +16399,7 @@ function renderSocios(){
        asignado no se le imputan a nadie. */
     var repartido = 0;
     ids.forEach(function(sid){ repartido += porSocio[sid] || 0; });
-    h += '<tr style="background:var(--fondo)"><td><b>Totales</b></td><td></td>' +
+    h += '<tr class="fila-total"><td><b>Totales</b></td><td></td>' +
       '<td class="num"><b>' + (Math.round(sumaGeneral * 100) / 100) + "%</b></td><td></td>" +
       '<td class="num"><b>' + pesos(repartido) + "</b>" +
       (cobradoTotal - repartido > 0.5
@@ -16411,7 +16509,7 @@ function pintarRepartoSocio(id){
   if (!otros.length){
     $("soPct").value = 100;
     $("soPct").readOnly = true;
-    cont.innerHTML = '<div class="aviso info"><span>ℹ️</span><div>Es el único socio activo, así que se lleva el ' +
+    cont.innerHTML = '<div class="aviso info"><span>ℹ</span><div>Es el único socio activo, así que se lleva el ' +
       "<b>100%</b>. Cuando cargues otro vas a poder repartir.</div></div>";
     return;
   }
@@ -16419,13 +16517,13 @@ function pintarRepartoSocio(id){
 
   var resto = _redondear2(100 - pct);
   if (resto < 0){
-    cont.innerHTML = '<div class="aviso bad"><span>⚠️</span><div>Más de 100%: no queda nada para los demás socios.</div></div>';
+    cont.innerHTML = '<div class="aviso bad"><span>⚠</span><div>Más de 100%: no queda nada para los demás socios.</div></div>';
     return;
   }
 
   if (otros.length === 1){
     var unico = otros[0];
-    cont.innerHTML = '<div class="aviso info"><span>ℹ️</span><div>El resto es de <b>' +
+    cont.innerHTML = '<div class="aviso info"><span>ℹ</span><div>El resto es de <b>' +
       esc(ESTADO.socios[unico].nombre) + "</b>, que queda en <b>" + resto + "%</b>.</div></div>" +
       '<input type="hidden" class="so-otro" data-id="' + unico + '" value="' + resto + '">';
     return;
@@ -16495,7 +16593,7 @@ function pintarTotalSocios(){
   if (!cont) return;
   var total = _sumaRepartoSocios();
   var ok = Math.abs(total - 100) < 0.01;
-  cont.innerHTML = '<div class="aviso ' + (ok ? "ok" : "bad") + '"><span>' + (ok ? "✓" : "⚠️") +
+  cont.innerHTML = '<div class="aviso ' + (ok ? "ok" : "bad") + '"><span>' + (ok ? "✓" : "⚠") +
     "</span><div>Entre todos suman <b>" + total + "%</b>" +
     (ok ? "." : " — tiene que dar 100%.") + "</div></div>";
 }
@@ -16566,7 +16664,7 @@ function borrarSocio(id){
   var so = ESTADO.socios[id] || {};
   var cuantos = Object.keys(so.clientes || {}).length;
   abrirModal("Borrar socio",
-    '<div class="aviso bad"><span>⚠️</span><div>Se va a borrar <b>' + esc(so.nombre || "") + "</b>" +
+    '<div class="aviso bad"><span>⚠</span><div>Se va a borrar <b>' + esc(so.nombre || "") + "</b>" +
       (cuantos ? " y sus <b>" + cuantos + "</b> clientes asignados" : "") +
       ". Los honorarios y los cobros no se tocan; lo único que se pierde es el reparto.</div></div>" +
       '<div class="ayuda">Si en realidad dejó el estudio pero querés conservar el historial, mejor destildalo como inactivo.</div>',
@@ -16826,7 +16924,7 @@ function pintarCajasPorSocio(lista, r, conCuenta){
           '<td class="num">' + pesos(_redondear2(x.ing - x.egr)) + "</td>" +
           '<td class="num"><b>' + pesos(saldos[c].total) + "</b></td></tr>";
       }).join("") +
-      '<tr style="background:var(--fondo)"><td><b>Todas las cajas</b></td>' +
+      '<tr class="fila-total"><td><b>Todas las cajas</b></td>' +
         '<td class="num"><b style="color:var(--verde)">' + pesos(ti) + "</b></td>" +
         '<td class="num"><b style="color:var(--rojo)">' + pesos(te) + "</b></td>" +
         '<td class="num"><b>' + pesos(_redondear2(ti - te)) + "</b></td>" +
@@ -16847,7 +16945,7 @@ function pintarCajasPorSocio(lista, r, conCuenta){
     return '<div class="card"><div class="card-head"><h2>' + (c ? "Caja de " + esc(nombreCaja(c)) : "Caja común") + "</h2>" +
         '<div style="white-space:nowrap">Saldo actual <b' + (s.total < 0 ? ' style="color:var(--rojo)"' : "") + ">" + pesos(s.total) + "</b></div></div>" +
       (partes.length ? '<div class="ayuda" style="margin:-8px 0 14px">' + partes.join(" · ") + "</div>" : "") +
-      (c ? "" : '<div class="aviso info"><span>ℹ️</span><div>Acá queda lo que no es de ningún socio: los gastos pagados desde ' +
+      (c ? "" : '<div class="aviso info"><span>ℹ</span><div>Acá queda lo que no es de ningún socio: los gastos pagados desde ' +
         "cuentas compartidas y lo que pagan los clientes sin socio. Una cuenta pasa a la caja de un socio cuando es el " +
         "<b>titular</b> (botón <b>Cuentas</b>), y un cliente cuando lo asignás en <b>Socios</b>.</div></div>") +
       tablaMovimientos(porCaja[c].filas, r) + "</div>";
@@ -16958,14 +17056,14 @@ function tablaMovimientos(lista, r){
       '<td style="white-space:nowrap">' +
         (puedeEscribir()
           ? '<button class="btn-icono" onclick="editarMovimiento(\'' + m._id + '\')" title="' +
-              (m.origen === "honorario" ? "Editar — también actualiza el cobro en Honorarios" : "Editar") + '">✏️</button>' +
+              (m.origen === "honorario" ? "Editar — también actualiza el cobro en Honorarios" : "Editar") + '">✏</button>' +
             '<button class="btn-icono" onclick="borrarMovimiento(\'' + m._id + '\')" title="' +
-              (m.origen === "honorario" ? "Eliminar — el mes vuelve a quedar impago" : "Eliminar") + '">🗑️</button>'
+              (m.origen === "honorario" ? "Eliminar — el mes vuelve a quedar impago" : "Eliminar") + '">🗑</button>'
           : "") +
       "</td></tr>";
   });
 
-  html += '<tr style="background:var(--fondo)"><td colspan="5"><b>Totales de ' +
+  html += '<tr class="fila-total"><td colspan="5"><b>Totales de ' +
     esc(textoRangoCaja(r)) + " · " + lista.length +
     (lista.length === 1 ? " movimiento" : " movimientos") + "</b></td>" +
     '<td class="num"><b style="color:var(--verde)">' + pesos(ing) + "</b></td>" +
@@ -17146,7 +17244,7 @@ function pintarImputacion(){
   }).join("");
 
   w.innerHTML = '<div class="seccion-tit">Imputar a honorarios</div>' +
-    '<div class="aviso info"><span>ℹ️</span><div><b>' + esc(nombreCliente(cid)) + "</b> debe <b>" +
+    '<div class="aviso info"><span>ℹ</span><div><b>' + esc(nombreCliente(cid)) + "</b> debe <b>" +
       pesos(deudaCliente(cid)) + "</b>. Los meses tildados se marcan cobrados y bajan del cuadro de deuda. " +
       "Destildá todo si este ingreso no es de honorarios.</div></div>" +
     '<div class="campo"><label>¿A qué mes va este pago?</label><select id="impuDestino">' +
@@ -17342,12 +17440,12 @@ function borrarMovimiento(id){
   var r = m.origen === "honorario" ? _refHonorarioPartida(m) : null;
 
   abrirModal("Eliminar movimiento",
-    '<div class="aviso bad"><span>⚠️</span><div>Esto no se puede deshacer.</div></div>' +
+    '<div class="aviso bad"><span>⚠</span><div>Esto no se puede deshacer.</div></div>' +
     "<p>¿Eliminar <b>" + esc(m.concepto) + "</b> del " + m.fecha.split("-").reverse().join("/") +
     " por <b>" + pesos(m.monto) + "</b>?</p>" +
     /* Borrar la plata sin descobrar el mes dejaría a Honorarios diciendo que
        está cobrado y a la caja sin el ingreso. Se avisa antes, no después. */
-    (r ? '<div class="aviso warn"><span>⚠️</span><div>Es el cobro de <b>' + esc(periodoLargo(r.periodo)) +
+    (r ? '<div class="aviso warn"><span>⚠</span><div>Es el cobro de <b>' + esc(periodoLargo(r.periodo)) +
          "</b>. Al borrarlo, ese mes <b>vuelve a quedar impago</b> en Honorarios.</div></div>" : ""),
     [
       { texto:"Cancelar", clase:"gris", accion:cerrarModalPedido },
