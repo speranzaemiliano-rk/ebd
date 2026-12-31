@@ -14,7 +14,7 @@
    VERSION de acá abajo. Si no, algunos navegadores siguen mostrando la vieja.
    ========================================================================== */
 
-var VERSION = "v105";
+var VERSION = "v106";
 var CACHE   = "ebd-" + VERSION;
 
 /* Archivos propios que se guardan para que la app abra sin conexión. */
@@ -26,7 +26,11 @@ var SHELL = [
   "./icon-512.png",
   "./icon-maskable-512.png",
   "./apple-touch-icon.png",
-  "./mess-logo.svg"
+  "./mess-logo.svg",
+  "./fuentes/archivo.woff2",
+  "./fuentes/iconos.woff2",
+  "./fuentes/signos.woff2",
+  "./fuentes/marca.woff2"
 ];
 
 /* Dominios que NUNCA se cachean: sesiones, base de datos y envío de mails. */

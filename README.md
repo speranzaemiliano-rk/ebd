@@ -6,6 +6,33 @@ recategorización semestral.
 
 **En línea:** <https://speranzaemiliano-rk.github.io/ebd/>
 
+## Cómo se ve: tinta, resaltador y papel continuo
+
+El aspecto sale de la mesa de un estudio contable, y cada material tiene un solo
+trabajo:
+
+- **Tinta** (azul de lapicera): el texto, la barra de arriba y el botón principal
+  de cada pantalla.
+- **Resaltador** (amarillo): quiere decir **«acá estás»**. La solapa abierta, la
+  fila bajo el mouse, el campo que se está escribiendo. No se usa para avisar.
+- **Papel continuo** (franjas verdes): las tablas van a renglón por medio, para
+  seguir una fila ancha sin saltar a la de al lado. Los totales llevan la raya
+  simple arriba y la doble abajo.
+
+Cada organismo tiene su color fijo —ARCA azul, ARBA violeta, AGIP naranja,
+municipal gris— en la franja de la carga y en el encabezado de la grilla.
+
+Las filas son más bajas y las pantallas usan el ancho completo, para no tener que
+achicar la página en el navegador. En el teléfono, el cuadro de honorarios
+muestra los doce meses de a cuatro por renglón.
+
+La letra es **Archivo**, de Omnibus-Type (Buenos Aires). Vive en `fuentes/`, con
+sus licencias, junto con las de los íconos y las flechas: no se le pide nada a
+ningún sitio de afuera. Los colores y las medidas están todos juntos al principio
+del CSS de `index.html`, en `:root`. **Los emojis nuevos** tienen que estar en
+`fuentes/iconos.woff2`; si no están, salen a color, como los dibuja cada
+teléfono.
+
 ## La lista del mes, en Inicio
 
 El trabajo del estudio es un mes y una lista de clientes: quién está liquidado y
